@@ -9,6 +9,8 @@ export function unlock(){if($('lkp').value!==S.apw){const b=$('lkb');b.classList
 export function relock(){adminOK=false;sel=null;render()}
 export function go(t){page=null;tab=t;setPref('tab',t);sel=null;render();window.scrollTo({top:0,behavior:'smooth'})}
 export function banner(){const p=S.plan,left=trialLeft();
+ if(p.cloud&&p.status==='past_due')return`<div class="banner warn"><span class="chip bad">お支払い</span><span class="small">お支払いを確認できていません。カード情報を更新してください。</span>${okUrl(p.portal)?`<a class="b3" href="${esc(p.portal)}" target="_blank" rel="noopener">カード情報を更新</a>`:''}</div>`;
+ if(p.cloud&&p.status==='canceling'&&p.periodEnd&&tier()!=='free')return`<div class="banner"><span class="chip">解約予定</span><span class="small">${fmtY(p.periodEnd)}まで${PLANS[tier()].name}プランを使えます。その後はフリープランになります（データは消えません）。</span><button class="b3" onclick="go(6)">プランを見る</button></div>`;
  if(p.tier==='trial'&&left>0)return`<div class="banner"><span class="chip a">無料トライアル 残り${left}日</span><span class="small">すべての機能を試せます。終了後はフリープラン（5名まで）になります。</span><button class="b3" onclick="go(6)">プランを選ぶ</button></div>`;
  if(tier()==='free')return`<div class="banner warn"><span class="chip warn">フリープラン</span><span class="small">有給・申請・人件費分析・Excel出力はスタンダードから使えます。</span><button class="b3" onclick="go(6)">アップグレード</button></div>`;return''}
 export const ATABS=['シフト作成','申請・承認','有給管理','人件費・労務','社内連絡','設定','プラン・お支払い'];
@@ -21,7 +23,7 @@ export function render(fresh){
  const pc=R.filter(r=>r.status==='pending').length;
  $('tabs').className=adminOK?'tabs':'';
  $('tabs').innerHTML=adminOK?ATABS.map((n,i)=>`<button class="tab ${tab===i&&!page?'on':''}" onclick="go(${i})">${n}${i===1&&pc?` <span class="dot">${pc}</span>`:''}</button>`).join(''):'';
- $('app').innerHTML=lk?lockScreen():maintBanner()+(page==='upd'?tabUpd():page==='invite'?joinView():page?tabLegal(page):!adminOK?tabStaff():!cloudEnabled&&!S.consent?consentView():cloudEnabled&&!cloudStoreOpen()?storeLoadingView():banner()+[tabShift,tabReqs,tabPL,tabAnalysis,tabNotice,tabSettings,tabPlan][tab]())+footer();
+ $('app').innerHTML=lk?lockScreen():maintBanner()+(page==='upd'?tabUpd():page==='invite'?joinView():page==='thanks'?thanksView():page?tabLegal(page):!adminOK?tabStaff():!cloudEnabled&&!S.consent?consentView():cloudEnabled&&!cloudStoreOpen()?storeLoadingView():banner()+[tabShift,tabReqs,tabPL,tabAnalysis,tabNotice,tabSettings,tabPlan][tab]())+footer();
  for(const id in keep){const e=$(id);if(e){if(e.type==='checkbox')e.checked=keep[id];else if(e.tagName!=='SELECT'||[...e.options].some(o=>o.value===keep[id]))e.value=keep[id]}}
  if(fid&&$(fid)&&fid.startsWith('f_'))$(fid).focus();
  drw();if((lk||page==='invite')&&cloudEnabled)mountTurnstile();else if(lk)setTimeout(()=>{const i=$('lkp');i&&i.focus()},50)}

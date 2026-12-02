@@ -1,7 +1,8 @@
 // このファイルの関数・定数は main.js で window に登録され、
 // 画面の onclick と他のファイルから名前だけで呼べます（v2.3 の1ファイル版と同じ動き）。
 /* ===================== 管理者：シフト作成 ===================== */
-export function publish(){const last=dk(dim());if(!S.pubUntil||last>S.pubUntil)S.pubUntil=last;S.pubAt=new Date().toISOString();save();toast(`${fmtY(last)}までのシフトをスタッフに公開しました`);render()}
+export function overModal(what){upModal(`スタッフが${PLANS[tier()].name}プランの上限（${staffLimit()}名）を超えているため、${what}を止めています`,`プランを選ぶか、設定タブの名簿でスタッフを${S.staff.length-staffLimit()}名減らしてください。今のデータはそのまま残ります。`)}
+export function publish(){if(S.plan.cloud&&overLimit()){overModal('公開');return}const last=dk(dim());if(!S.pubUntil||last>S.pubUntil)S.pubUntil=last;S.pubAt=new Date().toISOString();save();toast(`${fmtY(last)}までのシフトをスタッフに公開しました`);render()}
 export function unpublish(){const prev=iso(new Date(pstart()-864e5));if(S.pubUntil&&S.pubUntil>=dk(1)){S.pubUntil=prev;save();toast('この期間の公開を取り消しました');render()}}
 export function tabShift(){
  const b=(k,t)=>`<button class="${av===k?'b':'b2'}" onclick="av='${k}';render()">${t}</button>`;
@@ -14,7 +15,7 @@ export function tabShift(){
   <button class="b2" style="background:${PL.color};color:var(--cell-fg)" onclick="setSh('PL')">有給（全日）</button><button class="b2" style="background:${PLH.color};color:var(--cell-fg)" onclick="setSh('PLH')">有給（半日）</button></div>
   <div class="row"><label class="row small"><input type="checkbox" ${w?'checked':''} onchange="togWish()"> 希望休（自動生成で休みに固定）</label><input id="f_memo" style="flex:1 1 260px" placeholder="個別メモ（例：10時出勤、15時まで）" value="${esc(S.memo[k])}" onchange="setMemo(this.value)"></div></div>`}}
  const over=S.staff.length>staffLimit();
- return top+`${over?`<div class="banner warn"><b>${PLANS[tier()].name}プランのスタッフ上限（${staffLimit()}名）を超えています。</b><span class="small">自動生成は先頭${staffLimit()}名だけが対象です。</span><button class="b3" onclick="go(6)">プランを変更</button></div>`:''}
+ return top+`${over?`<div class="banner warn"><b>${PLANS[tier()].name}プランのスタッフ上限（${staffLimit()}名）を超えています。</b><span class="small">${S.plan.cloud?'自動作成と公開を止めています。プランを選ぶか、スタッフを減らしてください（データは残ります）。':`自動生成は先頭${staffLimit()}名だけが対象です。`}</span><button class="b3" onclick="go(6)">プランを変更</button></div>`:''}
  <div class="card tight"><div class="row between"><div class="row"><button class="b" onclick="gen()">自動生成</button>
  ${pub==='all'?`<span class="chip ok">公開中</span><button class="b2" onclick="unpublish()">公開を取り消す</button>`:`<button class="b ok" onclick="publish()">${pub==='part'?'残りを公開':'スタッフに公開'}</button>`}
  <button class="b2" onclick="${can('excel')?'expXlsx()':'go(6)'}">Excel出力${can('excel')?'':' <span class="chip">有料</span>'}</button>

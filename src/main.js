@@ -46,6 +46,8 @@ for (const [file, mod] of Object.entries(modules)) {
 // 読み込みは Supabase に替えると待ち時間が出るので、今から「読み終わってから描く」形にしておく
 initState().then(() => {
   if (!Object.keys(S.grid).length) { gen(); msg = ''; }
+  // Stripe の決済のあとに戻ってくるページ（決済リンクの「支払い後の移動先」に設定する）
+  if (location.pathname.replace(/\/$/, '') === '/billing/thanks') page = 'thanks';
   render();
   if (returning && isNewUpd()) whatsNew();
   if (cloudEnabled) {

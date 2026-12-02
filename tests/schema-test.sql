@@ -68,7 +68,9 @@ select set_config('test.store_a', public.create_store('店A', '飲食店', 'smal
 select test.ok('同意のあとは店舗を作れる', current_setting('test.store_a') <> '');
 select test.ok('作った直後はトライアルで、実効プランはプロ', public.effective_plan(current_setting('test.store_a')::uuid) = 'pro');
 select test.ok('トライアル終了日は2ヶ月後',
-  (select trial_ends_at from public.subscriptions where store_id = current_setting('test.store_a')::uuid) = (current_date + interval '2 months')::date);
+  (select trial_ends_at from public.subscriptions where store_id = current_setting('test.store_a')::uuid) = ((now() at time zone 'Asia/Tokyo')::date + interval '2 months')::date);
+select test.ok('トライアル終了日は日本時間の日付で決める（006）',
+  (select trial_ends_at from public.subscriptions where store_id = current_setting('test.store_a')::uuid) = ((now() at time zone 'Asia/Tokyo')::date + interval '2 months')::date);
 select test.fails('店長は表に直接お店を足せない', $$insert into public.stores (name) values ('勝手な店')$$, 'permission denied');
 
 select test.login('b0000000-0000-0000-0000-000000000001');
@@ -300,6 +302,55 @@ select test.ok('運営者は全店の契約を読める', test.n('select * from 
 select test.ok('運営者は変更履歴を読める', test.n('select * from public.plan_events') >= 6);
 select test.ok('運営者でも各店のスタッフや時給は読めない（必要になるまで開かない）',
   test.n('select * from public.staff') = 0 and test.n('select * from public.staff_private') = 0);
+
+
+\echo
+\echo '== 9b. プランの制限をデータベースでも守る（作業8・006） =='
+-- 店A は今フリー（9 の最後で期間の終わりを過ぎた）。スタッフは3人
+select test.ok('今日のプランの判定は、店長やスタッフからは直接呼べない',
+  not has_function_privilege('authenticated', 'public.plan_now(uuid)', 'execute'));
+select test.login('a0000000-0000-0000-0000-000000000001');
+select test.fails('フリーでは予約を入れられない',
+  $$insert into public.reservations (store_id, res_date, guest_name) values (current_setting('test.store_a')::uuid, '2026-12-26', 'テスト様')$$, 'row-level security');
+select test.fails('フリーでは予約を直せない',
+  $$update public.reservations set party_size = 9 where guest_name = '佐藤様'$$, 'row-level security');
+select test.ok('フリーでも、前に入れた予約は読める', test.n('select * from public.reservations') = 1);
+select test.login('c0000000-0000-0000-0000-000000000001');
+select test.fails('フリーではスタッフが申請を出せない',
+  $$insert into public.requests (store_id, staff_id, kind, work_date, status) values (current_setting('test.store_a')::uuid, public.my_staff_id(current_setting('test.store_a')::uuid), 'off', '2027-01-10', 'pending')$$, 'row-level security');
+select test.ok('フリーでも、前に出した申請は読める', test.n('select * from public.requests') >= 1);
+
+select test.login('d0000000-0000-0000-0000-000000000001');
+select public.ops_set_plan(current_setting('test.store_a')::uuid, 'standard', 'active', 'テスト：スタンダード');
+select test.login('c0000000-0000-0000-0000-000000000001');
+insert into public.requests (store_id, staff_id, kind, work_date, status)
+  values (current_setting('test.store_a')::uuid, public.my_staff_id(current_setting('test.store_a')::uuid), 'off', '2027-01-10', 'pending');
+select test.ok('スタンダードならスタッフが申請を出せる', test.n($$select * from public.requests where work_date = '2027-01-10'$$) = 1);
+select test.login('a0000000-0000-0000-0000-000000000001');
+select test.fails('スタンダードでは予約を入れられない（プランから）',
+  $$insert into public.reservations (store_id, res_date, guest_name) values (current_setting('test.store_a')::uuid, '2026-12-26', 'テスト様')$$, 'row-level security');
+select test.login('d0000000-0000-0000-0000-000000000001');
+select public.ops_set_plan(current_setting('test.store_a')::uuid, 'pro', 'active', 'テスト：プロ');
+select test.login('a0000000-0000-0000-0000-000000000001');
+insert into public.reservations (store_id, res_date, guest_name) values (current_setting('test.store_a')::uuid, '2026-12-26', 'テスト様');
+select test.ok('プロなら予約を入れられる', test.n('select * from public.reservations') = 2);
+
+-- スタッフを6人にしてからフリーに戻すと、上限を超える
+insert into public.staff (store_id, name) values (current_setting('test.store_a')::uuid, '追加1'), (current_setting('test.store_a')::uuid, '追加2'), (current_setting('test.store_a')::uuid, '追加3');
+select test.ok('上限以内なら公開できる（within_staff_limit）', public.within_staff_limit(current_setting('test.store_a')::uuid));
+select test.login('d0000000-0000-0000-0000-000000000001');
+select public.ops_set_plan(current_setting('test.store_a')::uuid, 'free', 'canceled', 'テスト：フリーに戻す');
+select test.login('a0000000-0000-0000-0000-000000000001');
+select test.ok('上限を超えても、スタッフのデータは消えない', test.n('select * from public.staff') = 6);
+select test.fails('フリーの上限（5名）を超えている間は、シフトを公開できない',
+  $$insert into public.shift_publications (store_id, start_date, end_date) values (current_setting('test.store_a')::uuid, '2000-01-01', '2026-12-31')$$, 'row-level security');
+delete from public.shift_publications where store_id = current_setting('test.store_a')::uuid;
+select test.ok('上限を超えていても、公開の取り消しはできる', test.n('select * from public.shift_publications') = 0);
+delete from public.staff where name = '追加3';
+insert into public.shift_publications (store_id, start_date, end_date) values (current_setting('test.store_a')::uuid, '2000-01-01', '2026-11-30');
+select test.ok('スタッフを減らして上限以内に戻れば、また公開できる', test.n('select * from public.shift_publications') = 1);
+select test.login('b0000000-0000-0000-0000-000000000001');
+select test.ok('ほかのお店の上限の判定は返さない', public.within_staff_limit(current_setting('test.store_a')::uuid) is false);
 
 \echo
 \echo '== 10. ログイン前の人 =='

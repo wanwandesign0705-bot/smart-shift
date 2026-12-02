@@ -7,8 +7,12 @@ const PK = {
   stores: ['id'], store_members: ['store_id', 'user_id'], store_settings: ['store_id'], shift_types: ['id'], staff: ['id'],
   staff_private: ['staff_id'], shift_assignments: ['staff_id', 'work_date'], shift_publications: ['id'], consents: ['id'],
   staff_invites: ['id'], requests: ['id'], announcements: ['id'], announcement_reads: ['announcement_id', 'staff_id'],
-  reservations: ['id'], paid_leave_grants: ['staff_id', 'grant_date'],
+  reservations: ['id'], paid_leave_grants: ['staff_id', 'grant_date'], subscriptions: ['store_id'], app_config: ['key'],
 };
+// 日本時間の今日（本物の effective_plan と同じく、日本時間の日付で判定する）
+const jstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+const addMonths = (d, n) => { const [y, m, dd] = d.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, dd)); return t.toISOString().slice(0, 10); };
+const LIMIT = { free: 5, standard: 30, pro: 100 };
 
 function fakeJwt(sub, anon = false) {
   const b = o => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -23,6 +27,15 @@ function callerOf(h) {
 function createFake({ password = 'Tencho2026' } = {}) {
   const user = { id: '11111111-1111-4111-8111-111111111111', email: 'tencho@example.com', aud: 'authenticated', role: 'authenticated', is_anonymous: false, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
   const db = Object.fromEntries(Object.keys(PK).map(t => [t, []]));
+  db.app_config = ['payment_link_standard_month', 'payment_link_standard_year', 'payment_link_pro_month', 'payment_link_pro_year', 'customer_portal_url', 'legal_version'].map(key => ({ key, value: '' }));
+  // 本物の effective_plan と同じ判定
+  function planOf(storeId) {
+    const s = db.subscriptions.find(x => x.store_id === storeId), today = jstToday();
+    if (!s) return null;
+    if (s.status === 'trialing') return s.trial_ends_at >= today ? 'pro' : 'free';
+    if (['standard', 'pro'].includes(s.plan) && ['active', 'canceling', 'past_due'].includes(s.status) && (!s.current_period_end || s.current_period_end >= today)) return s.plan;
+    return 'free';
+  }
   const log = [];
   const users = { [user.id]: user };    // 招待リンクで参加したスタッフ（匿名ログイン）もここに増える
   const session = u => ({ access_token: fakeJwt(u.id, u.is_anonymous), token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'refresh-' + u.id, user: u });
@@ -33,7 +46,7 @@ function createFake({ password = 'Tencho2026' } = {}) {
     const me = db.staff.find(s => s.user_id === caller);
     if (!me) return [];
     const mine = rows.filter(r => (r.store_id || (t === 'stores' ? r.id : null)) === me.store_id);
-    if (['staff_private', 'store_settings', 'staff_invites', 'store_members', 'reservations'].includes(t)) return [];   // 予約は店長だけ（005）
+    if (['staff_private', 'store_settings', 'staff_invites', 'store_members', 'reservations', 'subscriptions', 'app_config'].includes(t)) return [];   // 契約と決済リンクも店長だけ（作業8）   // 予約は店長だけ（005）
     if (t === 'paid_leave_grants') return mine.filter(g => g.staff_id === me.id);
     if (t === 'staff') return mine.filter(s => s.id === me.id);              // 名簿は自分の1行だけ（003）
     if (t === 'requests') return mine.filter(x => x.staff_id === me.id);     // 申請は自分の分だけ（004）
@@ -90,6 +103,7 @@ function createFake({ password = 'Tencho2026' } = {}) {
       const id = '22222222-2222-4222-8222-' + String(seq++).padStart(12, '0');
       db.stores.push({ id, name: body.p_name, industry: body.p_industry, company_size: body.p_company_size, request_deadline: 20 });
       db.store_members.push({ store_id: id, user_id: user.id, role: 'owner' });
+      db.subscriptions.push({ store_id: id, plan: 'free', status: 'trialing', billing_cycle: null, trial_ends_at: addMonths(jstToday(), 2), current_period_end: null, founding_member: false });
       db.store_settings.push({ store_id: id, span: 'm1', need: [3, 3, 3, 3, 3, 3, 3], bonus: { fri: 0, sat: 0, end: 0 }, patterns: [], budget: 0, rules: { maxRun: 6, interval: 11 } });
       return json(200, id);
     }
@@ -137,6 +151,11 @@ function createFake({ password = 'Tencho2026' } = {}) {
       const me = db.staff.find(x => x.user_id === caller && x.store_id === body.p_store);
       return json(200, me ? db.shift_assignments.filter(c => c.staff_id === me.id && c.leave).map(c => ({ work_date: c.work_date, leave: c.leave })) : []);
     }
+    if (p === '/rest/v1/rpc/effective_plan') {
+      const st = db.stores.find(s => s.id === body.p_store);
+      const mine = st && (db.store_members.some(m => m.store_id === st.id && m.user_id === caller) || db.staff.some(s => s.store_id === st.id && s.user_id === caller));
+      return json(200, mine ? planOf(st.id) : null);
+    }
     if (p === '/rest/v1/rpc/my_wage') {
       const me = db.staff.find(s => s.user_id === caller && s.store_id === body.p_store);
       const w = me && db.staff_private.find(x => x.staff_id === me.id);
@@ -175,6 +194,10 @@ function createFake({ password = 'Tencho2026' } = {}) {
         if (t === 'shift_publications' && !r.id) { r.id = 'pub' + seq++; r.published_at = r.published_at || new Date().toISOString(); }
         if (t === 'consents' && !r.id) r.id = seq++;
         if (t === 'staff' && r.active === undefined) r.active = true;   // 本物の DB の初期値（default true）と同じ
+        if (t === 'staff' && r.active && !db.staff.some(x => x.id === r.id)) {   // 本物のトリガー（check_staff_limit）と同じく、上限を超える登録は止める
+          const plan = planOf(r.store_id) || 'free', n = db.staff.filter(x => x.store_id === r.store_id && x.active).length;
+          if (n >= LIMIT[plan]) return json(400, { code: 'P0001', message: `staff_limit_exceeded: ${plan} プランのスタッフ上限は ${LIMIT[plan]} 名です`, details: null, hint: null });
+        }
         if ((t === 'requests' || t === 'announcements') && !r.created_at) r.created_at = new Date(Date.now() + seq++).toISOString();
         if (t === 'requests') { r.taker_staff_id = r.taker_staff_id ?? null; r.note = r.note ?? ''; }
         const i = db[t].findIndex(x => key(t, x) === key(t, r));
@@ -202,7 +225,7 @@ function createFake({ password = 'Tencho2026' } = {}) {
   }
 
   const sent = (path, method) => log.filter(r => r.path === path && (!method || r.method === method));
-  return { handle, db, log, sent, fail, user, users, password };
+  return { handle, db, log, sent, fail, user, users, password, planOf };
 }
 
 module.exports = { createFake };

@@ -162,8 +162,8 @@ function ok(name, cond, detail = '') {
     console.log('\n== 保存できなかったとき ==');
     fake.fail.staff = 'staff_limit_exceeded: free プランのスタッフ上限は 5 名です';
     await page.evaluate(() => addStaff()); await wait(1500);
-    ok('「保存できません」と出て、理由を知らせる', (await hd()).includes('保存できません') && (await page.textContent('#toast')).includes('スタッフ上限'));
-    await shot('02-save-error');
+    ok('「保存できません」と出て、理由と直し方を知らせる（スタッフの上限：作業8から案内の画面）', (await hd()).includes('保存できません') && (await page.textContent('#md')).includes('スタッフの上限を超えたため') && (await page.textContent('#md')).includes('プランを変更'));
+    await shot('02-save-error'); await page.click('#md button.b2');
     await page.evaluate(() => { const i = S.staff.length - 1; U('staff.' + i + '.name', '追加 太郎'); });
     ok('次の変更のときに送り直して、保存できる', (await saved()) && db.staff.some(s => s.name === '追加 太郎'));
 

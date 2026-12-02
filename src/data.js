@@ -197,7 +197,7 @@ export async function createStoreWithTemplate({ name, industry, companySize, wit
 
    Supabase に入れるもの：お店（業種・従業員数・締切日）、設定（期間・必要人数・繁忙加算・巡回パターン・予算・労務ルール）、
      シフト区分、名簿、時給、1人1日のシフト・希望休・有給・メモ、公開した期間
-   まだこの端末に置くもの（後の作業で移す）：社内連絡・予約（作業6・7）、有給の繰越・調整（作業7）、プラン（作業8）
+   社内連絡・予約（作業6・7）、有給の繰越・調整（作業7）、プラン（作業8）も Supabase から読む
 */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PUB_FROM = '2000-01-01';          // 「この日まで公開」を、DB では「2000-01-01〜この日」の1行で持つ
@@ -356,10 +356,41 @@ async function selectAll(q) {
   }
 }
 
+/* ===================== 契約（作業8） =====================
+   プランは Supabase の契約（subscriptions）と effective_plan 関数から読む。この端末には置かない。
+   店長：契約の中身（状態・トライアル終了日・期間の終わり）と、決済リンク（app_config）も読む。
+   スタッフ：機能の出し分けに使う実効プランだけ（契約の中身は読めない）。
+*/
+const CFG_LINK = { standard_m: 'payment_link_standard_month', standard_y: 'payment_link_standard_year', pro_m: 'payment_link_pro_month', pro_y: 'payment_link_pro_year' };
+export async function loadCloudPlan(storeId, admin) {
+  const one = async q => { const { data, error } = await q; if (error) throw error; return data; };
+  const [eff, sub, cfg] = await Promise.all([
+    one(sb.rpc('effective_plan', { p_store: storeId })),
+    admin ? one(sb.from('subscriptions').select('plan, status, billing_cycle, trial_ends_at, current_period_end, founding_member').eq('store_id', storeId).maybeSingle()) : null,
+    admin ? one(sb.from('app_config').select('key, value')) : [],
+  ]);
+  const v = k => ((cfg || []).find(c => c.key === k) || {}).value || '';
+  return {
+    cloud: true, eff: ['free', 'standard', 'pro'].includes(eff) ? eff : 'free',
+    status: sub ? sub.status : null, tier: sub ? (sub.status === 'trialing' ? 'trial' : sub.plan) : null,
+    cycle: sub && sub.billing_cycle === 'year' ? 'y' : 'm', trialEnd: sub ? sub.trial_ends_at : null, periodEnd: sub ? sub.current_period_end : null,
+    founding: !!(sub && sub.founding_member),
+    links: Object.fromEntries(Object.entries(CFG_LINK).map(([k, c]) => [k, v(c)])), portal: v('customer_portal_url'),
+  };
+}
+
+/** 決済リンクに、どの店の申し込みかと店長のメールを付ける（Stripe の client_reference_id と prefilled_email） */
+export function paymentUrl(link, storeId, email) {
+  const u = new URL(link);
+  if (storeId) u.searchParams.set('client_reference_id', storeId);
+  if (email) u.searchParams.set('prefilled_email', email);
+  return u.toString();
+}
+
 /** お店のデータを Supabase から読み、画面の S を作る。読み込んだあとは save() が Supabase に送る */
 export async function openCloudStore(storeId) {
   const one = async q => { const { data, error } = await q; if (error) throw error; return data; };
-  const [store, settings, shiftTypes, staff, wages, cells, pubs, notices, reservations, grants] = await Promise.all([
+  const [store, settings, shiftTypes, staff, wages, cells, pubs, notices, reservations, grants, plan] = await Promise.all([
     one(sb.from('stores').select('id, name, industry, company_size, request_deadline').eq('id', storeId).single()),
     one(sb.from('store_settings').select('span, need, bonus, patterns, budget, rules').eq('store_id', storeId).maybeSingle()),
     selectAll(() => sb.from('shift_types').select('*').eq('store_id', storeId).order('sort_order')),
@@ -370,12 +401,14 @@ export async function openCloudStore(storeId) {
     selectAll(() => sb.from('announcements').select('id, title, body, created_at').eq('store_id', storeId).order('created_at', { ascending: false })),
     selectAll(() => sb.from('reservations').select('id, res_date, res_time, guest_name, party_size, note').eq('store_id', storeId).order('res_date')),
     selectAll(() => sb.from('paid_leave_grants').select('staff_id, store_id, grant_date, days, carryover, note').eq('store_id', storeId).order('grant_date')),
+    loadCloudPlan(storeId, true),
   ]);
   const extras = read(extrasKey(storeId)) || {};
   const base = migrate({ ...def(), ...extras, grid: {}, wish: {}, memo: {} });
   base.plAdjById = extras.plAdjById || {};
   const S = rowsToStore({ store, settings, shiftTypes, staff, wages, cells, pub: pubs[0] || null, notices, reservations, grants: grants.length ? grants : null }, base);
   delete S.plAdjById;
+  S.plan = plan;
   cloud = { storeId, snap: null, timer: null, running: false, again: false, state: 'saved' };
   cloud.snap = storeToRows(S, storeId);
   // 有給の付与は、画面から計算した行ではなく、Supabase に実際にある行を「送った内容」にする。
@@ -391,8 +424,8 @@ export const cloudStoreOpen = () => !!cloud && !cloud.readOnly;
 export const cloudSaveState = () => (cloud ? cloud.state : 'local');
 
 function saveExtras(S) {
-  // 予約・有給の調整は作業7から Supabase。この端末に置くのは、プランの表示（作業8で Supabase の契約から読む）だけ
-  write(extrasKey(cloud.storeId), { plan: S.plan, apw: S.apw, consent: S.consent });
+  // 予約・有給の調整は作業7から、プランは作業8から Supabase。この端末に置くのは、簡易ロックのパスワードと同意の表示だけ
+  write(extrasKey(cloud.storeId), { apw: S.apw, consent: S.consent });
 }
 
 async function syncNow() {
@@ -409,7 +442,8 @@ async function syncNow() {
     c.snap = next; c.state = 'saved';
   } catch (e) {
     c.state = 'error';
-    toast('保存できませんでした：' + accountError(e) + '（画面を開き直すと、最後に保存できた状態に戻ります）');
+    if (/staff_limit_exceeded/.test(String(e && e.message))) upModal('スタッフの上限を超えたため、保存できませんでした', '追加したスタッフを消すか、プランを変更してください。');
+    else toast('保存できませんでした：' + accountError(e) + '（画面を開き直すと、最後に保存できた状態に戻ります）');
   } finally {
     c.running = false;
     if (cloud === c && c.again) syncNow(); else render();
@@ -488,7 +522,7 @@ export async function openStaffStore() {
   if (me.error) throw me.error;
   if (!me.data) return null;
   const storeId = me.data.store_id, one = async q => { const { data, error } = await q; if (error) throw error; return data; };
-  const [store, shiftTypes, staff, cells, pubs, wage, notices, reads, grants, leaveDays] = await Promise.all([
+  const [store, shiftTypes, staff, cells, pubs, wage, notices, reads, grants, leaveDays, plan] = await Promise.all([
     one(sb.from('stores').select('id, name, industry, company_size, request_deadline').eq('id', storeId).single()),
     selectAll(() => sb.from('shift_types').select('*').eq('store_id', storeId).order('sort_order')),
     selectAll(() => sb.from('staff').select('*').eq('store_id', storeId).eq('active', true).order('sort_order')),
@@ -499,9 +533,11 @@ export async function openStaffStore() {
     selectAll(() => sb.from('announcement_reads').select('announcement_id').eq('staff_id', me.data.id)),
     selectAll(() => sb.from('paid_leave_grants').select('staff_id, grant_date, carryover').eq('staff_id', me.data.id)),
     one(sb.rpc('my_leave_days', { p_store: storeId })),
+    loadCloudPlan(storeId, false),
   ]);
   const base = migrate({ ...def(), grid: {}, wish: {}, memo: {}, notices: [], res: [] });
   const S = rowsToStore({ store, settings: null, shiftTypes, staff, wages: wage == null ? [] : [{ staff_id: me.data.id, wage }], cells, pub: pubs[0] || null, notices, grants }, base);
+  S.plan = plan;                          // 機能の出し分けに使う実効プランだけ
   S.leaveDays = leaveDays || [];          // 公開前の月も含めた、自分の有給の日（有給の残りの計算だけに使う）
   // スタッフの端末では保存しない（読むだけ）。この端末の保存にもお店のデータを書かない
   cloud = { storeId, readOnly: true, staffId: me.data.id, snap: null, timer: null, running: false, again: false, state: 'staff' };
@@ -540,7 +576,14 @@ export async function loadCloudRequests() {
 /** 申請を読み直して、画面に反映する */
 export async function refreshCloudRequests() {
   if (!cloud) return;
-  try { const r = await loadCloudRequests(); R = r.list; nameHints = r.names; }
+  const c = cloud;
+  try {
+    // 契約も一緒に読み直す（運営者が有効にしたプランや、トライアルの終わりがすぐに反映される）
+    const [r, plan] = await Promise.all([loadCloudRequests(), loadCloudPlan(c.storeId, !c.readOnly).catch(() => null)]);
+    if (cloud !== c) return;
+    R = r.list; nameHints = r.names;
+    if (plan) S.plan = plan;
+  }
   catch (e) { toast('申請を読み込めませんでした：' + accountError(e)); }
   render();
 }

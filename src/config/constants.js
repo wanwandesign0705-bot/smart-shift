@@ -30,5 +30,7 @@ export const PLANS={
  standard:{name:'スタンダード',m:2980,y:29800,staff:30,lead:'申請・有給・人件費までまとめて管理',feat:['スタッフ30名まで','有給休暇の申請・承認・管理簿','希望休・シフト交代の申請','人件費・労務チェック（深夜割増・連勤・扶養）','Excel出力']},
  pro:{name:'プロ',m:5980,y:59800,staff:Infinity,lead:'大人数・予約連動の店舗に',feat:['スタッフ人数無制限','スタンダードの全機能','予約状況とシフトの連動','管理簿・分析のExcel一括出力']}};
 export const RANK={free:0,standard:1,pro:2};
+// Supabase を使う版のスタッフ上限（データベースの staff_limit 関数と同じ値。変えるときは両方を変える）
+export const CLOUD_STAFF={free:5,standard:30,pro:100};
 export const FEAT={pl:['standard','有給休暇の申請・管理'],req:['standard','希望休・シフト交代の申請'],cost:['standard','人件費・労務チェック'],excel:['standard','Excel出力'],res:['pro','予約連携']};
 export const PL={id:'PL',name:'有給',color:'#F8D3EA',time:''},PLH={id:'PLH',name:'半休(有給)',color:'#FBE4F2',time:''};

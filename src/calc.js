@@ -18,7 +18,7 @@ export const workingOn=date=>S.staff.filter(s=>isWork(gvd(s.id,date))).length;
 export function U(path,v,num){const p=path.split('.');let o=S;for(let i=0;i<p.length-1;i++){if(o[p[i]]==null)o[p[i]]={};o=o[p[i]]}o[p[p.length-1]]=num?(+v||0):v;save();render()}
 
 export function parsePat(txt){const out=[];String(txt).split(/[,、→>]/).forEach(x=>{const m=x.trim().match(/^(.+?)[×x*](\d+)$/),nm=m?m[1].trim():x.trim(),n=m?+m[2]:1,s=S.shifts.find(s=>s.name===nm);if(s)for(let i=0;i<n;i++)out.push(s.id)});return out}
-export function gen(){const D=dim(),off=offId(),G=S.grid,lim=staffLimit();
+export function gen(){if(S.plan.cloud&&adminOK&&overLimit()){overModal('自動作成');return}const D=dim(),off=offId(),G=S.grid,lim=staffLimit();
  const pool=S.staff.slice(0,lim===Infinity?S.staff.length:lim);
  pool.forEach(st=>{G[st.id]=G[st.id]||{};for(let d=1;d<=D;d++){if(!isPL(G[st.id][dk(d)]))delete G[st.id][dk(d)]}});
  const set=(st,d,v)=>{if(!isPL(gv(st,d)))G[st.id][dk(d)]=v},wk=(st,d)=>isWork(gv(st,d)),ab=d=>Math.round((dt(d)-new Date(2026,0,1))/864e5);
