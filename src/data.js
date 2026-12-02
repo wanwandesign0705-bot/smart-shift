@@ -212,6 +212,7 @@ export function normalizeIds(S) {
   S.staff.forEach(x => { if (!UUID.test(x.id)) x.id = fresh(x.id); });
   let changed = false;
   (S.notices || []).forEach(n => { if (!UUID.test(n.id)) { n.id = crypto.randomUUID(); changed = true; } });
+  (S.res || []).forEach(x => { if (!UUID.test(x.id)) { x.id = crypto.randomUUID(); changed = true; } });
   if (!Object.keys(map).length) return changed;
   const re = v => map[v] || v;
   S.staff.forEach(st => { st.fix = Object.fromEntries(Object.entries(st.fix || {}).map(([d, v]) => [d, re(v)])); });
@@ -240,6 +241,12 @@ export function storeToRows(S, storeId) {
     cells: [],
     pub: S.pubUntil ? { start_date: PUB_FROM, end_date: S.pubUntil } : null,
     notices: (S.notices || []).map(n => ({ id: n.id, store_id: storeId, title: String(n.title || '').slice(0, 200) || '（無題）', body: n.body || '' })),
+    reservations: (S.res || []).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x.date || '')).map(x => ({ id: x.id, store_id: storeId, res_date: x.date,
+      res_time: /^\d{1,2}:\d{2}/.test(x.time || '') ? x.time.slice(0, 5).padStart(5, '0') : '18:00', guest_name: String(x.name || '').slice(0, 100) || '（名前なし）',
+      party_size: Math.max(1, Math.round(+x.n || 1)), note: x.note || '' })),
+    // 有給の付与：今の基準日（まだなら初回の付与日）の行に、付与日数と繰越・調整を入れる。前の年度の行は消さない（管理簿は3年保存）
+    grants: S.staff.map(st => { const p = plInfo(st), d = p.base || p.first; if (!d) return null;
+      return { staff_id: st.id, store_id: storeId, grant_date: d, days: p.base ? p.grant : 0, carryover: Math.round((+st.plAdj || 0) * 2) / 2, note: '' }; }).filter(Boolean),
   };
   const cell = {};
   const at = (sid, d) => (cell[sid + '|' + d] ??= { store_id: storeId, staff_id: sid, work_date: d, shift_type_id: null, leave: null, wish_off: false, memo: '' });
@@ -275,6 +282,12 @@ export function rowsToStore(r, base) {
   const pub = r.pub;
   S.pubUntil = pub ? pub.end_date : ''; S.pubAt = pub ? pub.published_at || '' : '';
   if (r.notices) S.notices = r.notices.map(n => ({ id: n.id, date: (n.created_at || '').slice(0, 10) || iso(new Date()), title: n.title, body: n.body }));
+  if (r.reservations) S.res = r.reservations.map(x => ({ id: x.id, date: x.res_date, time: String(x.res_time || '').slice(0, 5), name: x.guest_name, n: x.party_size, note: x.note || '' }));
+  if (r.grants) {                                                   // 繰越・調整は、いちばん新しい付与の行から
+    const latest = {};
+    r.grants.forEach(g => { if (!latest[g.staff_id] || g.grant_date > latest[g.staff_id].grant_date) latest[g.staff_id] = g; });
+    S.staff.forEach(st => { if (latest[st.id]) st.plAdj = +latest[st.id].carryover || 0; });
+  }
   return S;
 }
 
@@ -283,6 +296,7 @@ export function diffRows(prev, next) {
   const ops = [];
   const byKey = (list, key) => new Map((list || []).map(x => [key(x), x]));
   const tables = [
+    ['reservations', 'reservations', x => x.id, x => ({ id: x.id })],
     ['announcements', 'notices', n => n.id, n => ({ id: n.id })],
     ['shift_assignments', 'cells', c => c.staff_id + '|' + c.work_date, c => ({ staff_id: c.staff_id, work_date: c.work_date })],
     ['staff_private', 'wages', w => w.staff_id, w => ({ staff_id: w.staff_id })],
@@ -301,6 +315,11 @@ export function diffRows(prev, next) {
     const changed = next[k].filter(x => !same(before.get(key(x)), x));
     if (changed.length) ops.push({ table, op: 'upsert', rows: changed });
   }
+  {                                                           // 有給の付与：足す・直すだけ（消さない）
+    const before = byKey(prev ? prev.grants : [], g => g.staff_id + '|' + g.grant_date);
+    const changed = (next.grants || []).filter(g => !same(before.get(g.staff_id + '|' + g.grant_date), g));
+    if (changed.length) ops.push({ table: 'paid_leave_grants', op: 'upsert', rows: changed, onConflict: 'staff_id,grant_date' });
+  }
   if (!prev || !same(prev.store, next.store)) ops.push({ table: 'stores', op: 'update', row: next.store });
   if (!prev || !same(prev.settings, next.settings)) ops.push({ table: 'store_settings', op: 'update', row: next.settings });
   if (!prev || !same(prev.pub, next.pub)) ops.push({ table: 'shift_publications', op: 'replace', row: next.pub });
@@ -310,7 +329,7 @@ export function diffRows(prev, next) {
 async function runOp(storeId, o) {
   const need = r => { if (r.error) throw r.error; return r; };
   if (o.op === 'upsert') {
-    for (let i = 0; i < o.rows.length; i += 500) need(await sb.from(o.table).upsert(o.rows.slice(i, i + 500)));
+    for (let i = 0; i < o.rows.length; i += 500) need(await sb.from(o.table).upsert(o.rows.slice(i, i + 500), o.onConflict ? { onConflict: o.onConflict } : undefined));
   } else if (o.op === 'delete') {
     const col = o.table === 'staff_private' ? 'staff_id' : 'id';
     for (let i = 0; i < o.ids.length; i += 100) need(await sb.from(o.table).delete().eq('store_id', storeId).in(col, o.ids.slice(i, i + 100)));
@@ -340,7 +359,7 @@ async function selectAll(q) {
 /** お店のデータを Supabase から読み、画面の S を作る。読み込んだあとは save() が Supabase に送る */
 export async function openCloudStore(storeId) {
   const one = async q => { const { data, error } = await q; if (error) throw error; return data; };
-  const [store, settings, shiftTypes, staff, wages, cells, pubs, notices] = await Promise.all([
+  const [store, settings, shiftTypes, staff, wages, cells, pubs, notices, reservations, grants] = await Promise.all([
     one(sb.from('stores').select('id, name, industry, company_size, request_deadline').eq('id', storeId).single()),
     one(sb.from('store_settings').select('span, need, bonus, patterns, budget, rules').eq('store_id', storeId).maybeSingle()),
     selectAll(() => sb.from('shift_types').select('*').eq('store_id', storeId).order('sort_order')),
@@ -349,14 +368,20 @@ export async function openCloudStore(storeId) {
     selectAll(() => sb.from('shift_assignments').select('store_id, staff_id, work_date, shift_type_id, leave, wish_off, memo').eq('store_id', storeId).order('work_date')),
     one(sb.from('shift_publications').select('start_date, end_date, published_at').eq('store_id', storeId).order('end_date', { ascending: false }).limit(1)),
     selectAll(() => sb.from('announcements').select('id, title, body, created_at').eq('store_id', storeId).order('created_at', { ascending: false })),
+    selectAll(() => sb.from('reservations').select('id, res_date, res_time, guest_name, party_size, note').eq('store_id', storeId).order('res_date')),
+    selectAll(() => sb.from('paid_leave_grants').select('staff_id, store_id, grant_date, days, carryover, note').eq('store_id', storeId).order('grant_date')),
   ]);
   const extras = read(extrasKey(storeId)) || {};
   const base = migrate({ ...def(), ...extras, grid: {}, wish: {}, memo: {} });
   base.plAdjById = extras.plAdjById || {};
-  const S = rowsToStore({ store, settings, shiftTypes, staff, wages, cells, pub: pubs[0] || null, notices }, base);
+  const S = rowsToStore({ store, settings, shiftTypes, staff, wages, cells, pub: pubs[0] || null, notices, reservations, grants: grants.length ? grants : null }, base);
   delete S.plAdjById;
   cloud = { storeId, snap: null, timer: null, running: false, again: false, state: 'saved' };
   cloud.snap = storeToRows(S, storeId);
+  // 有給の付与は、画面から計算した行ではなく、Supabase に実際にある行を「送った内容」にする。
+  // 足りない行（新しい基準日など）があれば、開いた直後に1回だけ送る
+  cloud.snap.grants = grants.map(g => ({ staff_id: g.staff_id, store_id: g.store_id, grant_date: g.grant_date, days: +g.days, carryover: +g.carryover, note: g.note || '' }));
+  if (diffRows(cloud.snap, storeToRows(S, storeId)).length) { cloud.state = 'pending'; cloud.timer = setTimeout(syncNow, 600); }
   return S;
 }
 
@@ -366,8 +391,8 @@ export const cloudStoreOpen = () => !!cloud && !cloud.readOnly;
 export const cloudSaveState = () => (cloud ? cloud.state : 'local');
 
 function saveExtras(S) {
-  write(extrasKey(cloud.storeId), { res: S.res, plan: S.plan, apw: S.apw, consent: S.consent,
-    plAdjById: Object.fromEntries(S.staff.map(x => [x.id, +x.plAdj || 0])) });
+  // 予約・有給の調整は作業7から Supabase。この端末に置くのは、プランの表示（作業8で Supabase の契約から読む）だけ
+  write(extrasKey(cloud.storeId), { plan: S.plan, apw: S.apw, consent: S.consent });
 }
 
 async function syncNow() {
@@ -463,7 +488,7 @@ export async function openStaffStore() {
   if (me.error) throw me.error;
   if (!me.data) return null;
   const storeId = me.data.store_id, one = async q => { const { data, error } = await q; if (error) throw error; return data; };
-  const [store, shiftTypes, staff, cells, pubs, wage, notices, reads] = await Promise.all([
+  const [store, shiftTypes, staff, cells, pubs, wage, notices, reads, grants, leaveDays] = await Promise.all([
     one(sb.from('stores').select('id, name, industry, company_size, request_deadline').eq('id', storeId).single()),
     selectAll(() => sb.from('shift_types').select('*').eq('store_id', storeId).order('sort_order')),
     selectAll(() => sb.from('staff').select('*').eq('store_id', storeId).eq('active', true).order('sort_order')),
@@ -472,9 +497,12 @@ export async function openStaffStore() {
     one(sb.rpc('my_wage', { p_store: storeId })),
     selectAll(() => sb.from('announcements').select('id, title, body, created_at').eq('store_id', storeId).order('created_at', { ascending: false })),
     selectAll(() => sb.from('announcement_reads').select('announcement_id').eq('staff_id', me.data.id)),
+    selectAll(() => sb.from('paid_leave_grants').select('staff_id, grant_date, carryover').eq('staff_id', me.data.id)),
+    one(sb.rpc('my_leave_days', { p_store: storeId })),
   ]);
   const base = migrate({ ...def(), grid: {}, wish: {}, memo: {}, notices: [], res: [] });
-  const S = rowsToStore({ store, settings: null, shiftTypes, staff, wages: wage == null ? [] : [{ staff_id: me.data.id, wage }], cells, pub: pubs[0] || null, notices }, base);
+  const S = rowsToStore({ store, settings: null, shiftTypes, staff, wages: wage == null ? [] : [{ staff_id: me.data.id, wage }], cells, pub: pubs[0] || null, notices, grants }, base);
+  S.leaveDays = leaveDays || [];          // 公開前の月も含めた、自分の有給の日（有給の残りの計算だけに使う）
   // スタッフの端末では保存しない（読むだけ）。この端末の保存にもお店のデータを書かない
   cloud = { storeId, readOnly: true, staffId: me.data.id, snap: null, timer: null, running: false, again: false, state: 'staff' };
   return { S, staffId: me.data.id, storeName: store.name, readIds: reads.map(x => x.announcement_id) };

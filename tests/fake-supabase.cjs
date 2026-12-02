@@ -7,6 +7,7 @@ const PK = {
   stores: ['id'], store_members: ['store_id', 'user_id'], store_settings: ['store_id'], shift_types: ['id'], staff: ['id'],
   staff_private: ['staff_id'], shift_assignments: ['staff_id', 'work_date'], shift_publications: ['id'], consents: ['id'],
   staff_invites: ['id'], requests: ['id'], announcements: ['id'], announcement_reads: ['announcement_id', 'staff_id'],
+  reservations: ['id'], paid_leave_grants: ['staff_id', 'grant_date'],
 };
 
 function fakeJwt(sub, anon = false) {
@@ -32,7 +33,8 @@ function createFake({ password = 'Tencho2026' } = {}) {
     const me = db.staff.find(s => s.user_id === caller);
     if (!me) return [];
     const mine = rows.filter(r => (r.store_id || (t === 'stores' ? r.id : null)) === me.store_id);
-    if (['staff_private', 'store_settings', 'staff_invites', 'store_members'].includes(t)) return [];
+    if (['staff_private', 'store_settings', 'staff_invites', 'store_members', 'reservations'].includes(t)) return [];   // 予約は店長だけ（005）
+    if (t === 'paid_leave_grants') return mine.filter(g => g.staff_id === me.id);
     if (t === 'staff') return mine.filter(s => s.id === me.id);              // 名簿は自分の1行だけ（003）
     if (t === 'requests') return mine.filter(x => x.staff_id === me.id);     // 申請は自分の分だけ（004）
     if (t === 'announcement_reads') return mine.filter(x => x.staff_id === me.id);
@@ -130,6 +132,10 @@ function createFake({ password = 'Tencho2026' } = {}) {
           shift_name: t.name || null, shift_time: t.time_range || null, status: q.status,
           other_staff_id: mineQ ? q.taker_staff_id : q.staff_id, other_name: mineQ ? nm(q.taker_staff_id) : nm(q.staff_id), created_at: q.created_at };
       }));
+    }
+    if (p === '/rest/v1/rpc/my_leave_days') {
+      const me = db.staff.find(x => x.user_id === caller && x.store_id === body.p_store);
+      return json(200, me ? db.shift_assignments.filter(c => c.staff_id === me.id && c.leave).map(c => ({ work_date: c.work_date, leave: c.leave })) : []);
     }
     if (p === '/rest/v1/rpc/my_wage') {
       const me = db.staff.find(s => s.user_id === caller && s.store_id === body.p_store);

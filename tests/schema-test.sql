@@ -130,6 +130,8 @@ insert into public.shift_assignments (store_id, staff_id, work_date, shift_type_
   from public.staff s, generate_series('2026-11-01'::date, '2026-12-31', '1 day') d;
 insert into public.shift_publications (store_id, start_date, end_date) values (current_setting('test.store_a')::uuid, '2026-11-01', '2026-11-30');
 insert into public.announcements (store_id, title) values (current_setting('test.store_a')::uuid, '12月の希望休について');
+insert into public.reservations (store_id, res_date, guest_name, party_size) values (current_setting('test.store_a')::uuid, '2026-12-24', '佐藤様', 6);
+select test.ok('店長は予約を読める', test.n('select * from public.reservations') = 1);
 select test.ok('店長は時給を読める', test.n('select * from public.staff_private') = 3);
 select test.ok('店長は他店のスタッフを読めない', test.n($$select * from public.staff where store_id = current_setting('test.store_b')::uuid$$) = 0);
 select test.ok('店長は他店の時給を読めない', test.n($$select * from public.staff_private where store_id = current_setting('test.store_b')::uuid$$) = 0);
@@ -176,6 +178,21 @@ select test.ok('スタッフは自分の有給付与だけ読める', test.n('se
 select test.ok('スタッフは他店の店舗を読めない', test.n('select * from public.stores') = 1);
 select test.ok('スタッフは自店の実効プランを知れる（機能の出し分け用）', public.effective_plan(current_setting('test.store_a')::uuid) = 'pro');
 select test.ok('スタッフは決済リンクを読めない', test.n('select * from public.app_config') = 0);
+select test.ok('スタッフは予約（お客様の名前）を読めない', test.n('select * from public.reservations') = 0);
+reset role;
+update public.shift_assignments set leave = 'half' where staff_id = (select id from public.staff where name = '山田') and work_date = '2026-12-05';
+update public.shift_assignments set leave = 'full' where staff_id = (select id from public.staff where name = '田中') and work_date = '2026-12-06';
+set role authenticated;
+select test.ok('スタッフは、自分の有給の日を、公開前の月の分も関数で知れる（ほかの人の分は出ない）',
+  (select count(*) = 1 and bool_and(work_date = '2026-12-05' and leave = 'half') from public.my_leave_days(current_setting('test.store_a')::uuid)));
+select test.ok('有給以外の未公開のシフトは、今までどおり見えない', test.n($$select * from public.shift_assignments where work_date >= '2026-12-01'$$) = 0);
+select test.fails('スタッフは予約を足せない',
+  $$insert into public.reservations (store_id, res_date, guest_name) values (current_setting('test.store_a')::uuid, '2026-12-25', 'x')$$, 'row-level security');
+-- 書き換えようとしても0件で終わる（エラーにはならない）
+update public.paid_leave_grants set days = 99;
+reset role;
+select test.ok('スタッフは有給の付与を書き換えられない（付与日数はそのまま）', not exists (select 1 from public.paid_leave_grants where days = 99));
+set role authenticated;
 select test.ok('スタッフは自分の時給だけを関数で知れる（給与見込用）', public.my_wage(current_setting('test.store_a')::uuid) = 1180);
 select test.ok('スタッフは他店の時給を関数で知れない', public.my_wage(current_setting('test.store_b')::uuid) is null);
 update public.shift_assignments set memo = 'x' where work_date = '2026-11-10';

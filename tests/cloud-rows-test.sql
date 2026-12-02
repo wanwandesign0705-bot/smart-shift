@@ -11,7 +11,7 @@ begin if p_cond is not true then raise exception 'FAIL: %', p_name; end if; rais
 create function test.apply(p_store uuid, o jsonb) returns void language plpgsql as $$
 declare t text := o ->> 'table'; cols text; sets text; pk text;
 begin
-  pk := case t when 'shift_assignments' then 'staff_id, work_date' when 'staff_private' then 'staff_id' else 'id' end;
+  pk := case t when 'shift_assignments' then 'staff_id, work_date' when 'staff_private' then 'staff_id' when 'paid_leave_grants' then 'staff_id, grant_date' else 'id' end;
   if o ->> 'op' = 'upsert' then
     select string_agg(quote_ident(k), ', '), string_agg(format('%1$I = excluded.%1$I', k), ', ') filter (where k <> all (string_to_array(replace(pk, ' ', ''), ',')))
       into cols, sets from jsonb_object_keys(o -> 'rows' -> 0) k;

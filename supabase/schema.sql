@@ -310,6 +310,14 @@ language sql stable security definer set search_path = '' as $$
   select p.wage from public.staff_private p where p.staff_id = public.my_staff_id(p_store)
 $$;
 
+-- スタッフ本人の有給の日（公開前の月も含む）。有給の残りを店長の画面と同じにするため。ほかの日のシフトは返さない
+create function public.my_leave_days(p_store uuid)
+returns table (work_date date, leave text)
+language sql stable security definer set search_path = '' as $$
+  select a.work_date, a.leave from public.shift_assignments a
+  where a.store_id = p_store and a.staff_id = public.my_staff_id(p_store) and a.leave is not null
+$$;
+
 -- ---------------------------------------------------------------------
 -- 3. プラン
 -- ---------------------------------------------------------------------
@@ -645,7 +653,7 @@ create policy staff_write on public.staff for all to authenticated
 create policy publications_read  on public.shift_publications for select to authenticated using (public.is_store_user(store_id));
 create policy publications_write on public.shift_publications for all to authenticated
   using (public.is_store_admin(store_id)) with check (public.is_store_admin(store_id));
-create policy reservations_read  on public.reservations for select to authenticated using (public.is_store_user(store_id));
+-- 予約：お客様の名前が入っているので、店長だけ（reservations_write で読み書き）。スタッフには返さない
 create policy reservations_write on public.reservations for all to authenticated
   using (public.is_store_admin(store_id)) with check (public.is_store_admin(store_id));
 create policy announcements_read  on public.announcements for select to authenticated using (public.is_store_user(store_id));
@@ -725,7 +733,7 @@ revoke update, delete on public.consents from authenticated;
 
 grant execute on function
   public.is_anonymous_user(), public.is_platform_admin(), public.is_store_admin(uuid),
-  public.my_staff_id(uuid), public.is_store_user(uuid), public.is_published(uuid, date), public.my_wage(uuid),
+  public.my_staff_id(uuid), public.is_store_user(uuid), public.is_published(uuid, date), public.my_wage(uuid), public.my_leave_days(uuid),
   public.effective_plan(uuid), public.staff_limit(text),
   public.create_store(text, text, text),
   public.ops_set_plan(uuid, text, text, text, text, date, date, text, text, boolean),

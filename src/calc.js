@@ -75,5 +75,11 @@ export function plInfo(st){const t=todayD(),adj=+st.plAdj||0;
  let k=0;while(addM(st.hire,6+12*(k+1))<=t)k++;
  const base=addM(st.hire,6+12*k),end=addM(st.hire,6+12*(k+1)),wd=Math.min(5,Math.max(1,+st.wdays||5)),grant=PLT[wd][Math.min(k,6)];
  let used=0;Object.entries(S.grid[st.id]||{}).forEach(([d,v])=>{if(isPL(v)){const x=pd(d);if(x>=base&&x<end)used+=v==='PL'?1:.5}});
+ // スタッフの端末には公開済みの期間のシフトしか届かないので、公開前の月の有給（my_leave_days）と、
+ // 承認済みの有給の申請も数える。同じ日は1回だけ
+ if(typeof staffMode==='function'&&staffMode()){const seen=new Set(Object.entries(S.grid[st.id]||{}).filter(([,v])=>isPL(v)).map(([d])=>d));
+  const add=(d,half)=>{if(seen.has(d))return;seen.add(d);const x=pd(d);if(x>=base&&x<end)used+=half?.5:1};
+  (S.leaveDays||[]).forEach(l=>add(l.work_date,l.leave==='half'));
+  R.forEach(r=>{if(r.type==='pl'&&r.status==='approved'&&r.staffId===st.id)add(r.date,r.half)})}
  const due=new Date(end-864e5),obl=grant>=10;
  return{grant,used,pend,remain:grant+adj-used,base:iso(base),end:iso(due),first:iso(first),obl,need5:obl?Math.max(0,5-used):0,daysToDue:Math.ceil((due-t)/864e5)}}

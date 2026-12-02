@@ -129,10 +129,12 @@ function ok(name, cond, detail = '') {
     ok('区分を足すと、UUID の ID で入り、画面の ID も付け替わる', nt && UUID.test(nt.id) && (await page.evaluate(() => S.shifts.every(x => /^[0-9a-f-]{36}$/.test(x.id)))));
 
     console.log('\n== 公開 ==');
+    // 今月の末日と前の月の末日（テストを動かした日によって変わるので、画面と同じ計算で出す）
+    const ends = await page.evaluate(() => { const a = pstart(); return { last: iso(new Date(a.getFullYear(), a.getMonth() + 1, 0)), prev: iso(new Date(a.getFullYear(), a.getMonth(), 0)) }; });
     await page.click('button:has-text("スタッフに公開")'); await saved();
-    ok('公開すると、公開した期間が入る', db.shift_publications.length === 1 && db.shift_publications[0].end_date.endsWith('-30'), JSON.stringify(db.shift_publications));
+    ok('公開すると、今月の末日までの期間が入る', db.shift_publications.length === 1 && db.shift_publications[0].end_date === ends.last, JSON.stringify(db.shift_publications) + ' ' + ends.last);
     await page.click('button:has-text("公開を取り消す")'); await saved();
-    ok('取り消すと、前の月の末日までに戻る', db.shift_publications.length === 1 && db.shift_publications[0].end_date.endsWith('-31'), JSON.stringify(db.shift_publications));
+    ok('取り消すと、前の月の末日までに戻る', db.shift_publications.length === 1 && db.shift_publications[0].end_date === ends.prev, JSON.stringify(db.shift_publications) + ' ' + ends.prev);
 
     console.log('\n== 1000行を超えるシフト ==');
     for (let i = 0; i < 4; i++) { await page.click('button[aria-label="次の期間"]'); await page.click('button:has-text("自動生成")'); await wait(200); }
