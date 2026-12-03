@@ -624,3 +624,76 @@ export async function loadNoticeReadCounts() {
   const rows = await selectAll(() => sb.from('announcement_reads').select('announcement_id').eq('store_id', cloud.storeId));
   const out = {}; rows.forEach(x => { out[x.announcement_id] = (out[x.announcement_id] || 0) + 1; }); return out;
 }
+
+/* ===================== 運営者画面（作業9） =====================
+   /ops を開いたときだけ使う。運営者の操作は、データベースの側で「2段階認証まで済ませたログイン（aal2）」を求める。
+   運営者でも、各店のスタッフの名前・時給・シフトは読まない（店舗一覧は ops_store_list 関数が返す列だけ）。
+*/
+const need2 = async q => { const { data, error } = await q; if (error) throw error; return data; };
+
+/** 今のログインが運営者として登録されているか（2段階認証の前でも分かる） */
+export async function opsRegistered() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session || session.user.is_anonymous) return false;
+  const rows = await need2(sb.from('platform_admins').select('user_id').eq('user_id', session.user.id));
+  return rows.length > 0;
+}
+
+/** 2段階認証の状態：none（未登録）／needs（登録済み・コードの入力が必要）／ok（済み） */
+export async function mfaState() {
+  const { data, error } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (error) throw error;
+  if (data.currentLevel === 'aal2') return { state: 'ok' };
+  const f = await sb.auth.mfa.listFactors();
+  if (f.error) throw f.error;
+  const totp = (f.data.totp || []).find(x => x.status === 'verified');
+  return totp ? { state: 'needs', factorId: totp.id } : { state: 'none' };
+}
+
+/** 認証アプリを登録する。QR コード（画像）と、手で入れるための文字列を返す。前の未完了の登録は消してから作る */
+export async function mfaEnroll() {
+  const f = await sb.auth.mfa.listFactors();
+  if (f.error) throw f.error;
+  for (const x of (f.data.all || []).filter(x => x.status !== 'verified')) await sb.auth.mfa.unenroll({ factorId: x.id });
+  const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Smart Shift 運営者' });
+  if (error) throw error;
+  return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
+}
+
+/** 認証アプリの6桁のコードを確かめる（登録の仕上げと、ログインのたびの確認の両方に使う） */
+export async function mfaVerify(factorId, code) {
+  const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code });
+  if (error) throw error;
+}
+
+export const opsStores = () => need2(sb.rpc('ops_store_list'));
+export const opsEvents = storeId => need2(sb.from('plan_events').select('id, reason, before, after, created_at').eq('store_id', storeId).order('created_at', { ascending: false }).limit(50));
+
+/** 契約を変える（理由は必須。変更の前後は plan_events に残る） */
+export async function opsSetPlan(storeId, p) {
+  await need2(sb.rpc('ops_set_plan', {
+    p_store: storeId, p_plan: p.plan, p_status: p.status, p_reason: p.reason,
+    p_billing_cycle: p.billingCycle || null, p_current_period_end: p.periodEnd || null, p_trial_ends_at: p.trialEnd || null,
+    p_stripe_customer_id: p.customerId || null, p_stripe_subscription_id: p.subscriptionId || null, p_founding_member: p.founding,
+  }));
+}
+
+export const opsConfig = () => need2(sb.from('app_config').select('key, value'));
+export async function opsSaveConfig(map) {
+  for (const [key, value] of Object.entries(map)) await need2(sb.from('app_config').update({ value, updated_at: new Date().toISOString() }).eq('key', key));
+}
+
+export const opsUpdates = () => need2(sb.from('app_updates').select('*').order('created_at', { ascending: false }));
+export async function opsSaveUpdate(row) {
+  if (row.id) { const { id, ...rest } = row; await need2(sb.from('app_updates').update(rest).eq('id', id)); }
+  else await need2(sb.from('app_updates').insert(row));
+}
+export const opsDeleteUpdate = id => need2(sb.from('app_updates').delete().eq('id', id));
+
+/** 公開済みの運営からのお知らせ（ログイン前でも読める）。アップデート情報とメンテナンスの帯に出す */
+export async function loadAppUpdates() {
+  if (!sb) return [];
+  const { data, error } = await sb.from('app_updates').select('id, kind, title, body, version, starts_at, ends_at, created_at').eq('published', true).order('created_at', { ascending: false }).limit(100);
+  if (error) return [];
+  return data;
+}

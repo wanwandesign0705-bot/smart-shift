@@ -30,7 +30,9 @@ export async function initState(){
   // スタッフの参加（作業5）
   inviteStatus:null,inviteToken:null,staffCtx:null,
   // 申請と社内連絡（作業6）：スタッフの端末で、ほかの人の名前（交代の相手）と、読んだ社内連絡
-  nameHints:{},staffReads:null,noticeReads:null});
+  nameHints:{},staffReads:null,noticeReads:null,
+  // 運営者画面（/ops、作業9）
+  opsMode:false,ops:null});
  norm();
  if(!updSeen&&!returning)setPref('seenVersion',APP_VER);
 }

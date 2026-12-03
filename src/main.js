@@ -27,9 +27,10 @@ import * as infoPages from './views/info-pages.js';
 import * as shell from './views/shell.js';
 import * as account from './views/account.js';
 import * as staffInvite from './views/staff-invite.js';
+import * as opsView from './views/ops.js';
 
 const modules = { constants, law, updates, legal, utils, data, state, plan, period, calc, exporter, reservations, grid,
-  adminShift, adminRequests, adminLeave, adminAnalysis, adminNotices, adminSettings, adminPlan, staff, infoPages, shell, account, staffInvite };
+  adminShift, adminRequests, adminLeave, adminAnalysis, adminNotices, adminSettings, adminPlan, staff, infoPages, shell, account, staffInvite, opsView };
 
 const seen = {};
 for (const [file, mod] of Object.entries(modules)) {
@@ -51,6 +52,10 @@ initState().then(() => {
   render();
   if (returning && isNewUpd()) whatsNew();
   if (cloudEnabled) {
+    // 運営者画面（作業9）。店長やスタッフの画面とは別のページとして動く
+    if (location.pathname.replace(/\/$/, '') === '/ops') { startOps(); startAccount(); return; }
+    // 運営からのお知らせ（メンテナンス・今後の予定・更新）を、アップデート情報と上の帯に出す
+    loadAppUpdates().then(rows => { if (rows.length) { applyAppUpdates(rows); render(); } });
     // 申請と社内連絡は、1分ごとと、画面に戻ってきたときに読み直す（作業6）
     const poll = () => { if (document.visibilityState === 'visible' && (cloudStoreOpen() || staffMode())) refreshCloudRequests(); };
     setInterval(poll, 60000);

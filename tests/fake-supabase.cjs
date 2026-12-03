@@ -8,15 +8,21 @@ const PK = {
   staff_private: ['staff_id'], shift_assignments: ['staff_id', 'work_date'], shift_publications: ['id'], consents: ['id'],
   staff_invites: ['id'], requests: ['id'], announcements: ['id'], announcement_reads: ['announcement_id', 'staff_id'],
   reservations: ['id'], paid_leave_grants: ['staff_id', 'grant_date'], subscriptions: ['store_id'], app_config: ['key'],
+  platform_admins: ['user_id'], plan_events: ['id'], app_updates: ['id'],
 };
 // 日本時間の今日（本物の effective_plan と同じく、日本時間の日付で判定する）
 const jstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 const addMonths = (d, n) => { const [y, m, dd] = d.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, dd)); return t.toISOString().slice(0, 10); };
 const LIMIT = { free: 5, standard: 30, pro: 100 };
 
-function fakeJwt(sub, anon = false) {
+// aal：'aal2' は2段階認証まで済ませたログイン（本物の Supabase の JWT と同じ名前）
+function fakeJwt(sub, anon = false, aal = 'aal1') {
   const b = o => Buffer.from(JSON.stringify(o)).toString('base64url');
-  return b({ alg: 'HS256', typ: 'JWT' }) + '.' + b({ sub, role: 'authenticated', aud: 'authenticated', is_anonymous: anon, exp: Math.floor(Date.now() / 1000) + 3600 }) + '.sig';
+  return b({ alg: 'HS256', typ: 'JWT' }) + '.' + b({ sub, role: 'authenticated', aud: 'authenticated', is_anonymous: anon, aal, amr: [{ method: aal === 'aal2' ? 'totp' : 'password', timestamp: Math.floor(Date.now() / 1000) }], exp: Math.floor(Date.now() / 1000) + 3600 }) + '.sig';
+}
+function claimsOf(h) {
+  const t = (h['authorization'] || '').replace(/^Bearer /, '');
+  try { return JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString()); } catch (e) { return {}; }
 }
 // 通信の Authorization から、だれが呼んだかを読む（ログイン前は null）
 function callerOf(h) {
@@ -25,7 +31,7 @@ function callerOf(h) {
 }
 
 function createFake({ password = 'Tencho2026' } = {}) {
-  const user = { id: '11111111-1111-4111-8111-111111111111', email: 'tencho@example.com', aud: 'authenticated', role: 'authenticated', is_anonymous: false, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
+  const user = { id: '11111111-1111-4111-8111-111111111111', email: 'tencho@example.com', aud: 'authenticated', role: 'authenticated', is_anonymous: false, app_metadata: {}, user_metadata: {}, factors: [], created_at: new Date().toISOString() };
   const db = Object.fromEntries(Object.keys(PK).map(t => [t, []]));
   db.app_config = ['payment_link_standard_month', 'payment_link_standard_year', 'payment_link_pro_month', 'payment_link_pro_year', 'customer_portal_url', 'legal_version'].map(key => ({ key, value: '' }));
   // 本物の effective_plan と同じ判定
@@ -38,10 +44,16 @@ function createFake({ password = 'Tencho2026' } = {}) {
   }
   const log = [];
   const users = { [user.id]: user };    // 招待リンクで参加したスタッフ（匿名ログイン）もここに増える
-  const session = u => ({ access_token: fakeJwt(u.id, u.is_anonymous), token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'refresh-' + u.id, user: u });
+  const totpCode = '123456';           // テストで使う認証アプリのコード
+  const session = (u, aal = 'aal1') => ({ access_token: fakeJwt(u.id, u.is_anonymous, aal), token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'refresh-' + u.id, user: u });
   const isAnon = id => !!(users[id] && users[id].is_anonymous);
   // スタッフ（匿名ログイン）から見える範囲を、本物の RLS と同じように絞る（守りそのものは SQL のテストで確かめる）
-  function visible(t, rows, caller) {
+  // 運営者か（本物の is_platform_admin と同じく、2段階認証まで済ませたログインのときだけ）
+  const isOps = h => { const c = claimsOf(h); return c.aal === 'aal2' && db.platform_admins.some(a => a.user_id === c.sub); };
+  function visible(t, rows, caller, h) {
+    if (t === 'app_updates') return isOps(h) ? rows : rows.filter(r => r.published);
+    if (t === 'platform_admins') return rows.filter(r => r.user_id === caller);
+    if (t === 'plan_events') return isOps(h) ? rows : [];
     if (!isAnon(caller)) return rows;
     const me = db.staff.find(s => s.user_id === caller);
     if (!me) return [];
@@ -93,6 +105,22 @@ function createFake({ password = 'Tencho2026' } = {}) {
     if (p === '/auth/v1/token') {
       if (body.password !== password) return json(400, { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' });
       return json(200, session(user));
+    }
+    // ---- 2段階認証（認証アプリ） ----
+    const mfaUser = () => users[callerOf(h)];
+    if (p === '/auth/v1/factors' && method === 'POST') {
+      const u = mfaUser(), id = '44444444-4444-4444-8444-' + String(seq++).padStart(12, '0');
+      u.factors = (u.factors || []).concat([{ id, factor_type: 'totp', status: 'unverified', friendly_name: body.friendly_name || '', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }]);
+      return json(200, { id, type: 'totp', friendly_name: body.friendly_name || '', totp: { qr_code: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>', secret: 'TESTSECRET234567', uri: 'otpauth://totp/test' } });
+    }
+    let fm;
+    if ((fm = p.match(/^\/auth\/v1\/factors\/([^/]+)$/)) && method === 'DELETE') { const u = mfaUser(); u.factors = (u.factors || []).filter(f => f.id !== fm[1]); return json(200, { id: fm[1] }); }
+    if ((fm = p.match(/^\/auth\/v1\/factors\/([^/]+)\/challenge$/))) return json(200, { id: 'ch-' + seq++, type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 300 });
+    if ((fm = p.match(/^\/auth\/v1\/factors\/([^/]+)\/verify$/))) {
+      const u = mfaUser(), f = (u.factors || []).find(x => x.id === fm[1]);
+      if (!f || body.code !== totpCode) return json(422, { code: 422, error_code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' });
+      f.status = 'verified';
+      return json(200, session(u, 'aal2'));
     }
     if (p === '/auth/v1/user') { const u = users[callerOf(h)]; return u ? json(200, u) : json(401, { msg: 'invalid JWT' }); }
     if (p === '/auth/v1/logout') return route.fulfill({ status: 204, body: '' });
@@ -151,6 +179,27 @@ function createFake({ password = 'Tencho2026' } = {}) {
       const me = db.staff.find(x => x.user_id === caller && x.store_id === body.p_store);
       return json(200, me ? db.shift_assignments.filter(c => c.staff_id === me.id && c.leave).map(c => ({ work_date: c.work_date, leave: c.leave })) : []);
     }
+    if (p === '/rest/v1/rpc/ops_store_list') {
+      if (!isOps(h)) return json(400, { code: '42501', message: 'not_allowed: 運営者だけが使えます（2段階認証が必要です）' });
+      return json(200, db.stores.map(st => {
+        const s = db.subscriptions.find(x => x.store_id === st.id) || {}, m = db.store_members.find(x => x.store_id === st.id), plan = planOf(st.id) || 'free';
+        return { store_id: st.id, name: st.name, industry: st.industry, created_at: st.created_at || new Date().toISOString(), owner_email: m && users[m.user_id] ? users[m.user_id].email : null,
+          staff_count: db.staff.filter(x => x.store_id === st.id && x.active).length, staff_limit: LIMIT[plan], effective_plan: plan,
+          plan: s.plan, status: s.status, billing_cycle: s.billing_cycle, trial_ends_at: s.trial_ends_at, current_period_end: s.current_period_end,
+          founding_member: !!s.founding_member, stripe_customer_id: s.stripe_customer_id || null, stripe_subscription_id: s.stripe_subscription_id || null };
+      }));
+    }
+    if (p === '/rest/v1/rpc/ops_set_plan') {
+      if (!isOps(h)) return json(400, { code: '42501', message: 'not_allowed: プランを変えられるのは運営者だけです' });
+      if (!String(body.p_reason || '').trim()) return json(400, { code: 'P0001', message: 'reason_required: 変更の理由を入れてください' });
+      const s = db.subscriptions.find(x => x.store_id === body.p_store), before = { ...s };
+      Object.assign(s, { plan: body.p_plan, status: body.p_status, current_period_end: body.p_current_period_end ?? null,
+        billing_cycle: body.p_billing_cycle ?? s.billing_cycle, trial_ends_at: body.p_trial_ends_at ?? s.trial_ends_at,
+        stripe_customer_id: body.p_stripe_customer_id ?? s.stripe_customer_id ?? null, stripe_subscription_id: body.p_stripe_subscription_id ?? s.stripe_subscription_id ?? null,
+        founding_member: body.p_founding_member ?? s.founding_member });
+      db.plan_events.push({ id: seq++, store_id: s.store_id, reason: body.p_reason, before, after: { ...s }, created_at: new Date(Date.now() + seq).toISOString() });
+      return route.fulfill({ status: 204, body: '' });
+    }
     if (p === '/rest/v1/rpc/effective_plan') {
       const st = db.stores.find(s => s.id === body.p_store);
       const mine = st && (db.store_members.some(m => m.store_id === st.id && m.user_id === caller) || db.staff.some(s => s.store_id === st.id && s.user_id === caller));
@@ -171,7 +220,7 @@ function createFake({ password = 'Tencho2026' } = {}) {
       return json(400, { code: 'P0001', message: m, details: null, hint: null });
     }
     if (method === 'GET' || method === 'HEAD') {
-      let rows = embed(t, visible(t, db[t], caller).filter(match));
+      let rows = embed(t, visible(t, db[t], caller, h).filter(match));
       const order = url.searchParams.get('order');
       if (order) { const [col, dir] = order.split('.'); rows = [...rows].sort((a, b) => (a[col] > b[col] ? 1 : a[col] < b[col] ? -1 : 0) * (dir === 'desc' ? -1 : 1)); }
       const range = (h['range'] || '').match(/(\d+)-(\d+)/);
@@ -193,6 +242,7 @@ function createFake({ password = 'Tencho2026' } = {}) {
         const r = { ...r0 };
         if (t === 'shift_publications' && !r.id) { r.id = 'pub' + seq++; r.published_at = r.published_at || new Date().toISOString(); }
         if (t === 'consents' && !r.id) r.id = seq++;
+        if (t === 'app_updates') { r.id = r.id || '55555555-5555-4555-8555-' + String(seq++).padStart(12, '0'); r.created_at = r.created_at || new Date(Date.now() + seq).toISOString(); r.published = !!r.published; }
         if (t === 'staff' && r.active === undefined) r.active = true;   // 本物の DB の初期値（default true）と同じ
         if (t === 'staff' && r.active && !db.staff.some(x => x.id === r.id)) {   // 本物のトリガー（check_staff_limit）と同じく、上限を超える登録は止める
           const plan = planOf(r.store_id) || 'free', n = db.staff.filter(x => x.store_id === r.store_id && x.active).length;
@@ -225,7 +275,7 @@ function createFake({ password = 'Tencho2026' } = {}) {
   }
 
   const sent = (path, method) => log.filter(r => r.path === path && (!method || r.method === method));
-  return { handle, db, log, sent, fail, user, users, password, planOf };
+  return { handle, db, log, sent, fail, user, users, password, planOf, totpCode };
 }
 
 module.exports = { createFake };

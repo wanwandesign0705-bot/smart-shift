@@ -23,6 +23,7 @@ npm run test:staff     # 招待リンクでスタッフが参加できるか（�
 npm run test:requests  # 申請・承認・交代・社内連絡（作業6）
 npm run test:calc      # Supabase のデータで、人件費・労務・有給の計算が変わらないか（作業7）
 npm run test:plan      # プランの出し分け・スタッフの上限・申し込みボタン（作業8）
+npm run test:ops       # 運営者画面（/ops）：2段階認証・店舗の一覧・契約の変更・決済リンク・お知らせ（作業9）
 npm run test:schema    # schema.sql の守り（PostgreSQL 16 が必要）
 ```
 

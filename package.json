@@ -15,7 +15,8 @@
     "test:staff": "node tests/staff-join.cjs",
     "test:requests": "node tests/requests-flow.cjs",
     "test:calc": "node tests/calc-cloud.cjs",
-    "test:plan": "node tests/plan-limits.cjs"
+    "test:plan": "node tests/plan-limits.cjs",
+    "test:ops": "node tests/ops.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.118.0",

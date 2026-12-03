@@ -9,12 +9,13 @@ create schema test;
 grant usage on schema test to anon, authenticated;
 
 -- 「この人としてログインした」状態にする
-create function test.login(p_uid uuid) returns void language plpgsql security definer as $$
+-- p_aal：'aal2' は2段階認証（認証アプリのコード）まで済ませたログイン。運営者の操作に必要（007）
+create function test.login(p_uid uuid, p_aal text default 'aal1') returns void language plpgsql security definer as $$
 declare v_anon boolean;
 begin
   select is_anonymous into v_anon from auth.users where id = p_uid;
   perform set_config('request.jwt.claims',
-    json_build_object('sub', p_uid, 'role', 'authenticated', 'is_anonymous', coalesce(v_anon, false))::text, false);
+    json_build_object('sub', p_uid, 'role', 'authenticated', 'is_anonymous', coalesce(v_anon, false), 'aal', p_aal)::text, false);
 end $$;
 -- 結果の確認
 create function test.ok(p_name text, p_cond boolean) returns void language plpgsql as $$
@@ -94,6 +95,10 @@ select test.ok('店長は自店の契約を読める', test.n('select * from pub
 select test.ok('店長は変更履歴を読めない', test.n('select * from public.plan_events') = 0);
 
 select test.login('d0000000-0000-0000-0000-000000000001');
+select test.fails('運営者でも、2段階認証の前（パスワードだけ）は契約を変えられない（007）',
+  $$select public.ops_set_plan(current_setting('test.store_b')::uuid, 'free', 'canceled', '2段階認証なし')$$, 'not_allowed');
+select test.ok('運営者でも、2段階認証の前は全店の契約を読めない', test.n('select * from public.subscriptions') = 0);
+select test.login('d0000000-0000-0000-0000-000000000001', 'aal2');
 select set_config('test.ev_before', (select count(*) from public.plan_events where store_id = current_setting('test.store_b')::uuid)::text, false);
 select test.fails('運営者でも理由なしでは変えられない',
   $$select public.ops_set_plan(current_setting('test.store_b')::uuid, 'free', 'canceled', '  ')$$, 'reason_required');
@@ -288,7 +293,7 @@ select test.ok('ほかのお店の人やログイン前の人には、掲示板�
 
 \echo
 \echo '== 9. 実効プランは日付で決まる =='
-select test.login('d0000000-0000-0000-0000-000000000001');
+select test.login('d0000000-0000-0000-0000-000000000001', 'aal2');
 select public.ops_set_plan(current_setting('test.store_a')::uuid, 'free', 'trialing', 'テスト：トライアル終了日を過去に',
   p_trial_ends_at => current_date - 1);
 select test.ok('トライアル終了日を過ぎると、何もしなくてもフリーになる', public.effective_plan(current_setting('test.store_a')::uuid) = 'free');
@@ -320,7 +325,7 @@ select test.fails('フリーではスタッフが申請を出せない',
   $$insert into public.requests (store_id, staff_id, kind, work_date, status) values (current_setting('test.store_a')::uuid, public.my_staff_id(current_setting('test.store_a')::uuid), 'off', '2027-01-10', 'pending')$$, 'row-level security');
 select test.ok('フリーでも、前に出した申請は読める', test.n('select * from public.requests') >= 1);
 
-select test.login('d0000000-0000-0000-0000-000000000001');
+select test.login('d0000000-0000-0000-0000-000000000001', 'aal2');
 select public.ops_set_plan(current_setting('test.store_a')::uuid, 'standard', 'active', 'テスト：スタンダード');
 select test.login('c0000000-0000-0000-0000-000000000001');
 insert into public.requests (store_id, staff_id, kind, work_date, status)
@@ -329,7 +334,7 @@ select test.ok('スタンダードならスタッフが申請を出せる', test
 select test.login('a0000000-0000-0000-0000-000000000001');
 select test.fails('スタンダードでは予約を入れられない（プランから）',
   $$insert into public.reservations (store_id, res_date, guest_name) values (current_setting('test.store_a')::uuid, '2026-12-26', 'テスト様')$$, 'row-level security');
-select test.login('d0000000-0000-0000-0000-000000000001');
+select test.login('d0000000-0000-0000-0000-000000000001', 'aal2');
 select public.ops_set_plan(current_setting('test.store_a')::uuid, 'pro', 'active', 'テスト：プロ');
 select test.login('a0000000-0000-0000-0000-000000000001');
 insert into public.reservations (store_id, res_date, guest_name) values (current_setting('test.store_a')::uuid, '2026-12-26', 'テスト様');
@@ -338,7 +343,7 @@ select test.ok('プロなら予約を入れられる', test.n('select * from pub
 -- スタッフを6人にしてからフリーに戻すと、上限を超える
 insert into public.staff (store_id, name) values (current_setting('test.store_a')::uuid, '追加1'), (current_setting('test.store_a')::uuid, '追加2'), (current_setting('test.store_a')::uuid, '追加3');
 select test.ok('上限以内なら公開できる（within_staff_limit）', public.within_staff_limit(current_setting('test.store_a')::uuid));
-select test.login('d0000000-0000-0000-0000-000000000001');
+select test.login('d0000000-0000-0000-0000-000000000001', 'aal2');
 select public.ops_set_plan(current_setting('test.store_a')::uuid, 'free', 'canceled', 'テスト：フリーに戻す');
 select test.login('a0000000-0000-0000-0000-000000000001');
 select test.ok('上限を超えても、スタッフのデータは消えない', test.n('select * from public.staff') = 6);
@@ -360,6 +365,51 @@ set role anon;
 select test.fails('ログイン前は店舗を読めない', $$select * from public.stores$$, 'permission denied');
 select test.fails('ログイン前は関数を呼べない', $$select public.effective_plan(gen_random_uuid())$$, 'permission denied');
 select test.ok('ログイン前でも、公開済みのお知らせは読める（下書きは見えない）', test.n('select * from public.app_updates') = 1);
+reset role;
+
+\echo
+\echo '== 11. 運営者画面（作業9・007） =='
+set role authenticated;
+select test.login('a0000000-0000-0000-0000-000000000001');
+select test.fails('店長は店舗の一覧を読めない', $$select * from public.ops_store_list()$$, 'not_allowed');
+update public.app_config set value = 'https://buy.stripe.com/x' where key = 'payment_link_pro_month';
+select test.ok('店長は決済リンクを書き換えられない（書き換えようとしても、変わらない）', (select value = '' from public.app_config where key = 'payment_link_pro_month'));
+select test.login('d0000000-0000-0000-0000-000000000001');
+select test.fails('運営者でも、2段階認証の前は店舗の一覧を読めない', $$select * from public.ops_store_list()$$, 'not_allowed');
+select test.login('d0000000-0000-0000-0000-000000000001', 'aal2');
+select test.ok('運営者は店舗の一覧を読める（2店）', test.n('select * from public.ops_store_list()') = 2);
+select test.ok('一覧に店長のメール・スタッフの人数・上限・実効プランが入る',
+  (select owner_email = 'owner-a@example.com' and staff_count = 5 and staff_limit = 5 and effective_plan = 'free'
+     from public.ops_store_list() where store_id = current_setting('test.store_a')::uuid));
+select test.ok('一覧にはスタッフの名前や時給の列がない',
+  not exists (select 1 from information_schema.routines r join information_schema.parameters p on p.specific_name = r.specific_name
+              where r.routine_name = 'ops_store_list' and p.parameter_name in ('wage', 'staff_name', 'name_list')));
+update public.app_config set value = 'https://buy.stripe.com/test_abc123' where key = 'payment_link_standard_month';
+select test.ok('運営者は Stripe の決済リンクを登録できる', (select value from public.app_config where key = 'payment_link_standard_month') = 'https://buy.stripe.com/test_abc123');
+select test.fails('Stripe 以外の URL は登録できない',
+  $$update public.app_config set value = 'https://evil.example.com/pay' where key = 'payment_link_pro_month'$$, 'app_config_stripe_url');
+select test.fails('javascript: などは登録できない',
+  $$update public.app_config set value = 'javascript:alert(1)' where key = 'customer_portal_url'$$, 'app_config_stripe_url');
+update public.app_config set value = '' where key = 'payment_link_standard_month';
+select test.ok('空欄に戻せる（未設定）', (select value from public.app_config where key = 'payment_link_standard_month') = '');
+select test.fails('顧客 ID の形が違うと保存できない',
+  $$select public.ops_set_plan(current_setting('test.store_a')::uuid, 'standard', 'active', '入金確認', p_stripe_customer_id => 'xyz')$$, 'subscriptions_stripe_ids');
+select public.ops_set_plan(current_setting('test.store_a')::uuid, 'standard', 'active', '入金確認',
+  p_billing_cycle => 'year', p_stripe_customer_id => 'cus_Test123', p_stripe_subscription_id => 'sub_Test456');
+select test.ok('有効にすると一覧に反映される（年払い・ID）',
+  (select effective_plan = 'standard' and billing_cycle = 'year' and stripe_customer_id = 'cus_Test123' and staff_limit = 30
+     from public.ops_store_list() where store_id = current_setting('test.store_a')::uuid));
+insert into public.app_updates (kind, title, body, starts_at, ends_at, published)
+  values ('maintenance', 'サーバーの点検', '全機能が使えません', now() + interval '3 days', now() + interval '3 days 2 hours', false);
+select test.ok('運営者は下書きのお知らせを作れる・読める', test.n($$select * from public.app_updates where title = 'サーバーの点検'$$) = 1);
+select test.login('a0000000-0000-0000-0000-000000000001');
+select test.ok('下書きは店長には見えない', test.n($$select * from public.app_updates where title = 'サーバーの点検'$$) = 0);
+select test.fails('店長はお知らせを作れない',
+  $$insert into public.app_updates (kind, title, published) values ('release', '勝手なお知らせ', true)$$, 'row-level security');
+select test.login('d0000000-0000-0000-0000-000000000001', 'aal2');
+update public.app_updates set published = true where title = 'サーバーの点検';
+select test.login('a0000000-0000-0000-0000-000000000001');
+select test.ok('公開すると店長にも見える', test.n($$select * from public.app_updates where title = 'サーバーの点検'$$) = 1);
 reset role;
 
 \echo

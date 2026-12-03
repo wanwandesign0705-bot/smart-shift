@@ -23,6 +23,8 @@ export function enterAdmin() { adminOK = true; showLock = false; authStep = 'log
 export async function refreshAccount() {
   try { acct = { ...(await loadAccount()), loading: false }; }
   catch (e) { acct = { user: null, consented: false, store: null, loading: false, error: accountError(e) }; }
+  // 運営者画面（/ops）では、お店のデータは読み込まない
+  if (opsMode) { render(); await opsRefresh(); return; }
   if (acctReady() && !cloudStoreOpen()) await loadCloudStoreIntoApp();
   // 招待リンクで参加した端末（匿名ログイン）なら、スタッフ画面にお店のデータを読み込む
   if (acct.user && acct.user.is_anonymous && !staffMode() && !inviteToken) await loadStaffIntoApp();
@@ -50,6 +52,7 @@ export async function logout() {
   R = await loadRequests(); nameHints = {}; noticeReads = null;
   acct = { user: null, consented: false, store: null, loading: false };
   adminOK = false; showLock = false; authStep = 'login'; sel = null;
+  if (opsMode) ops = { ...ops, step: 'login', view: 'stores', q: '', filter: 'all', stores: [], cfg: [], updates: [], events: [], sel: null, mfa: null, editUpd: null, msg: '' };
   toast('ログアウトしました'); render(true);
 }
 
