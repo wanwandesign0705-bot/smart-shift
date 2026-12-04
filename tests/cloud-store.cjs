@@ -33,6 +33,8 @@ function ok(name, cond, detail = '') {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  // セキュリティのヘッダー（作業10）で止められた読み込みも、エラーとして数える
+  page.on('console', m => { if (/Content Security Policy|Refused to/.test(m.text()) && !/fonts\.g/.test(m.text())) errors.push('（CSP）: ' + m.text()); });
   page.on('dialog', d => d.accept());
   await page.route(/test-project\.supabase\.co/, fake.handle);
   await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());

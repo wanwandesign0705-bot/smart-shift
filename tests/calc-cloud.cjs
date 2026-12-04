@@ -46,6 +46,8 @@ const CALC = months => {
     const ctx = await browser.newContext({ viewport, locale: 'ja-JP', acceptDownloads: true });
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(name + ': ' + e.message));
+    // セキュリティのヘッダー（作業10）で止められた読み込みも、エラーとして数える
+    page.on('console', m => { if (/Content Security Policy|Refused to/.test(m.text()) && !/fonts\.g/.test(m.text())) errors.push(name + '（CSP）: ' + m.text()); });
     await page.route(/test-project\.supabase\.co/, fake.handle);
     await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
     await page.addInitScript(() => { window.turnstile = { render: (el, o) => { el.textContent = '（テスト用の確認 ✓）'; setTimeout(() => o.callback('t'), 20); } }; });

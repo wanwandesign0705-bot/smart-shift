@@ -1,6 +1,0 @@
-# Cloudflare Pages のヘッダーの設定（作業9）
-# 運営者画面は検索エンジンに載せない
-/ops
-  X-Robots-Tag: noindex, nofollow
-/billing/*
-  X-Robots-Tag: noindex

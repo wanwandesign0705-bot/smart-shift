@@ -41,6 +41,8 @@ const handle = fake.handle;
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  // セキュリティのヘッダー（作業10）で止められた読み込みも、エラーとして数える
+  page.on('console', m => { if (/Content Security Policy|Refused to/.test(m.text()) && !/fonts\.g/.test(m.text())) errors.push('（CSP）: ' + m.text()); });
   await page.route(/test-project\.supabase\.co/, handle);
   await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
   // Turnstile の代わり：枠を描いて、すぐに「確認済み」のトークンを返す

@@ -25,6 +25,7 @@ npm run test:calc      # Supabase のデータで、人件費・労務・有給�
 npm run test:plan      # プランの出し分け・スタッフの上限・申し込みボタン（作業8）
 npm run test:ops       # 運営者画面（/ops）：2段階認証・店舗の一覧・契約の変更・決済リンク・お知らせ（作業9）
 npm run test:schema    # schema.sql の守り（PostgreSQL 16 が必要）
+npm run test:backup    # バックアップを取る→暗号化→空のDBに戻して中身が一致するか（作業10、PostgreSQL 16 が必要）
 ```
 
 ## ファイルの構成
@@ -42,6 +43,8 @@ npm run test:schema    # schema.sql の守り（PostgreSQL 16 が必要）
 | `src/views/account.js` | 店長のログイン・新規登録・規約への同意・お店の作成（作業3） |
 | `src/views/staff-invite.js` | 招待リンクの発行・参加・解除（作業5、`docs/staff-join.md`） |
 | `supabase/migrations/` | すでに作った Supabase に追加で流す SQL |
+| `scripts/security-headers.js` | ビルドのときにセキュリティのヘッダー（`dist/_headers`）を作る（作業10、`docs/backup.md`） |
+| `scripts/backup.sh` `scripts/restore.sh` `.github/workflows/backup.yml` | 毎日のバックアップと、戻し方（作業10、`docs/backup.md`） |
 | `src/views/` | 画面ごとのファイル（管理者の7タブ、スタッフ画面、シフト表、予約、アップデート情報と規約、ロック画面と全体の描画） |
 
 ### いまの書き方について

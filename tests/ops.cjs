@@ -30,6 +30,8 @@ const jst = (d = 0) => new Date(Date.now() + 9 * 3600e3 + d * 864e5).toISOString
     const ctx = await browser.newContext({ viewport, locale: 'ja-JP' });
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(name + ': ' + e.message));
+    // セキュリティのヘッダー（作業10）で止められた読み込みも、エラーとして数える
+    page.on('console', m => { if (/Content Security Policy|Refused to/.test(m.text()) && !/fonts\.g/.test(m.text())) errors.push(name + '（CSP）: ' + m.text()); });
     page.on('dialog', d => d.accept());
     await page.route(/test-project\.supabase\.co/, fake.handle);
     await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
@@ -55,6 +57,10 @@ const jst = (d = 0) => new Date(Date.now() + 9 * 3600e3 + d * 864e5).toISOString
     db.store_members.push({ store_id: s2, user_id: u2, role: 'owner' });
     db.subscriptions.push({ store_id: s2, plan: 'free', status: 'trialing', billing_cycle: null, trial_ends_at: jst(3), current_period_end: null, founding_member: false });
     ok('準備ができた（2店）', db.stores.length === 2);
+    const hdr = (await owner.request.get(`http://localhost:${PORT}/`)).headers(), opsHdr = (await owner.request.get(`http://localhost:${PORT}/ops`)).headers();
+    ok('セキュリティのヘッダーが付く（読み込んでよい場所の制限・埋め込みの禁止 など。作業10）',
+      /connect-src 'self' https:\/\/test-project\.supabase\.co/.test(hdr['content-security-policy'] || '') && /frame-ancestors 'none'/.test(hdr['content-security-policy']) && hdr['x-frame-options'] === 'DENY' && hdr['x-content-type-options'] === 'nosniff', JSON.stringify(hdr));
+    ok('運営者画面は検索エンジンに載せない', /noindex/.test(opsHdr['x-robots-tag'] || '') && !/noindex/.test(hdr['x-robots-tag'] || ''));
 
     console.log('\n== ログインと運営者の確認 ==');
     const ops = await device('運営者');

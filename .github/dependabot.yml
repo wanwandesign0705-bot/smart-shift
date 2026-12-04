@@ -1,0 +1,16 @@
+# 使っている部品（npm のパッケージと GitHub Actions）に新しい版や安全上の修正が出たら、
+# 月に1回、まとめて更新の提案（プルリクエスト）を作る（作業10）。取り込む前に、テストを流して確かめる
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      all:
+        patterns: ['*']
+    open-pull-requests-limit: 3
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
