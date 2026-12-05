@@ -20,11 +20,11 @@
     "test:backup": "bash tests/run-backup-test.sh"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.118.0",
+    "@supabase/supabase-js": "2.120.0",
     "exceljs": "4.4.0",
     "qrcode": "1.5.4"
   },
   "devDependencies": {
-    "vite": "6.4.5"
+    "vite": "8.4.0"
   }
 }
