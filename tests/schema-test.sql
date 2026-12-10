@@ -431,4 +431,57 @@ select test.ok('公開すると店長にも見える', test.n($$select * from pu
 reset role;
 
 \echo
+\echo '== 12. ホーム画面のアプリへの引き継ぎ（009） =='
+reset role;
+insert into auth.users (id, email, is_anonymous) values
+  ('c0000000-0000-0000-0000-00000000000a', null, true),   -- ホーム画面のアプリ（引き継ぎ先）
+  ('c0000000-0000-0000-0000-00000000000b', null, true);   -- 関係のない匿名の人
+select set_config('test.mover', (select user_id::text from public.staff
+  where user_id is not null and store_id = current_setting('test.store_a')::uuid order by name limit 1), false);
+select set_config('test.mstaff', (select id::text from public.staff where user_id = current_setting('test.mover')::uuid), false);
+set role authenticated;
+select test.login('a0000000-0000-0000-0000-000000000001');
+select set_config('test.owner_inv', public.create_invite(current_setting('test.mstaff')::uuid), false);
+select test.login(current_setting('test.mover')::uuid);
+select set_config('test.mv1', public.create_device_move(), false);
+select set_config('test.mv2', public.create_device_move(), false);
+select test.ok('参加済みのスタッフは、引き継ぎの合言葉（48文字）を作れる', current_setting('test.mv2') ~ '^[0-9a-f]{48}$');
+reset role;
+select test.ok('合言葉は30分で切れる', (select bool_and(expires_at between now() + interval '29 minutes' and now() + interval '31 minutes')
+  from public.staff_invites where created_by = current_setting('test.mover')::uuid and used_at is null));
+select test.ok('合言葉を作っても、店長の招待リンクは消えない', exists (select 1 from public.staff_invites
+  where token_hash = encode(extensions.digest(current_setting('test.owner_inv'), 'sha256'), 'hex') and used_at is null));
+set role authenticated;
+select test.login('c0000000-0000-0000-0000-00000000000a');
+select test.fails('作り直す前の合言葉は使えない', $$select public.redeem_invite(current_setting('test.mv1'))$$, 'invalid_invite');
+select public.redeem_invite(current_setting('test.mv2'));
+reset role;
+select test.ok('引き継ぐと、同じスタッフが新しい端末に結びつき、前の端末は外れる',
+  (select user_id from public.staff where id = current_setting('test.mstaff')::uuid) = 'c0000000-0000-0000-0000-00000000000a'
+  and not exists (select 1 from public.staff where user_id = current_setting('test.mover')::uuid));
+set role authenticated;
+select test.login(current_setting('test.mover')::uuid);
+select test.fails('引き継いだあとの前の端末は、合言葉を作れない', $$select public.create_device_move()$$, 'not_allowed');
+select test.login('c0000000-0000-0000-0000-00000000000b');
+select test.fails('同じ合言葉は2回使えない', $$select public.redeem_invite(current_setting('test.mv2'))$$, 'invalid_invite');
+select test.fails('参加していない人は合言葉を作れない', $$select public.create_device_move()$$, 'not_allowed');
+select test.login('a0000000-0000-0000-0000-000000000001');
+select test.fails('店長は合言葉を作れない', $$select public.create_device_move()$$, 'not_allowed');
+select test.login('c0000000-0000-0000-0000-00000000000a');
+select set_config('test.mv3', public.create_device_move(), false);
+reset role;
+update public.staff_invites set expires_at = now() - interval '1 minute' where created_by = 'c0000000-0000-0000-0000-00000000000a' and used_at is null;
+set role authenticated;
+select test.login('c0000000-0000-0000-0000-00000000000b');
+select test.fails('30分を過ぎた合言葉は使えない', $$select public.redeem_invite(current_setting('test.mv3'))$$, 'invalid_invite');
+select test.login('c0000000-0000-0000-0000-00000000000a');
+select test.fails('1時間に作れる数には上限がある',
+  $q$do $x$ begin for i in 1..31 loop perform public.create_device_move(); end loop; end $x$$q$, 'too_many');
+reset role;
+set role anon;
+select set_config('request.jwt.claims', '', false);
+select test.fails('ログイン前は合言葉を作れない', $$select public.create_device_move()$$, 'permission denied');
+reset role;
+
+\echo
 \echo 'すべてのテストに合格しました'

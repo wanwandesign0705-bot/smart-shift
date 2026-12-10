@@ -28,9 +28,10 @@ import * as shell from './views/shell.js';
 import * as account from './views/account.js';
 import * as staffInvite from './views/staff-invite.js';
 import * as opsView from './views/ops.js';
+import * as pwa from './pwa.js';
 
 const modules = { constants, law, updates, legal, utils, data, state, plan, period, calc, exporter, reservations, grid,
-  adminShift, adminRequests, adminLeave, adminAnalysis, adminNotices, adminSettings, adminPlan, staff, infoPages, shell, account, staffInvite, opsView };
+  adminShift, adminRequests, adminLeave, adminAnalysis, adminNotices, adminSettings, adminPlan, staff, infoPages, shell, account, staffInvite, opsView, pwa };
 
 const seen = {};
 for (const [file, mod] of Object.entries(modules)) {
@@ -63,6 +64,8 @@ initState().then(() => {
     // 招待リンク（#invite=…）を開いたときは、参加の画面を出す
     inviteToken = inviteTokenFromUrl();
     if (inviteToken) { page = 'invite'; render(); }
+    // ホーム画面のアプリを初めて開いたとき：Safari から写された引き継ぎの合言葉があれば、引き継ぎの画面にする（PWA）
+    else { const mt = moveTokenForStartup(); if (mt) { inviteToken = mt; moveMode = true; page = 'invite'; render(); } }
     // 開いているページのアドレスに、あとから招待リンクを貼ったとき（ページは読み込み直されない）
     window.addEventListener('hashchange', () => {
       const t = inviteTokenFromUrl();

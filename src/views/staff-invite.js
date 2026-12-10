@@ -81,6 +81,14 @@ export function joinView() {
       <p class="small" style="margin-bottom:14px">このリンクは、スタッフの招待用です。スタッフ本人のスマホで開いてもらってください。店長の端末で参加すると、店長のアカウントがスタッフに結びついてしまうため、ここでは参加できません。</p>
       <button class="b" onclick="leaveJoin()">閉じる</button></div>`;
   }
+  if (moveMode) {   // ホーム画面のアプリを初めて開いたとき（PWA）：Safari で参加した内容を引き継ぐ
+    return `<div class="card au" style="max-width:480px;margin:0 auto"><h2 style="font-size:18px">ホーム画面のアプリに引き継ぐ</h2>
+    <p class="small" style="margin-bottom:12px;line-height:1.8">Safari で参加した内容を、このアプリに引き継ぎます。引き継ぐと、これからは<b>このアプリで</b>シフトを見てください（Safari では見られなくなります）。</p>
+    <form class="au-f" onsubmit="event.preventDefault()">${acct.user ? '' : `<div id="ts" class="au-ts"></div>`}
+    <button class="lk-b" onclick="doJoin()" ${authBusy ? 'disabled' : ''}>${authBusy ? '引き継いでいます…' : '引き継ぐ'}</button>
+    <div class="lk-m" role="alert">${esc(authMsg || '')}</div></form>
+    <p class="xs muted" style="margin-top:10px">うまくいかないときは、店長に招待リンクを出し直してもらい、このアプリではなく Safari で開いてください。</p></div>`;
+  }
   return `<div class="card au" style="max-width:480px;margin:0 auto"><h2 style="font-size:18px">Smart Shift に参加する</h2>
     <p class="small" style="margin-bottom:12px;line-height:1.8">お店から届いた招待リンクです。参加すると、この端末で<b>公開されたシフト（お店の全員分）と、自分の有給の残り</b>が見られ、申請もできます。メールアドレスやパスワードはいりません。</p>
     <p class="xs muted" style="margin-bottom:10px">ほかの人の時給やお店の予算は見えません。機種変更やブラウザのデータを消したときは、店長に招待リンクを再発行してもらってください。</p>
@@ -88,7 +96,7 @@ export function joinView() {
     <button class="lk-b" onclick="doJoin()" ${authBusy ? 'disabled' : ''}>${authBusy ? '参加しています…' : '参加する'}</button>
     <div class="lk-m" role="alert">${esc(authMsg || '')}</div></form></div>`;
 }
-export function leaveJoin() { clearInviteFromUrl(); inviteToken = null; page = null; authMsg = ''; render(); }
+export function leaveJoin() { clearInviteFromUrl(); if (moveMode) clearMoveCookie(); moveMode = false; inviteToken = null; page = null; authMsg = ''; render(); }
 export async function doJoin() {
   if (authBusy) return;
   const anon = acct.user && acct.user.is_anonymous;
@@ -100,11 +108,14 @@ export async function doJoin() {
   authBusy = true; authMsg = ''; render();
   try {
     await joinWithInvite(inviteToken, token);
-    clearInviteFromUrl(); inviteToken = null; page = null;
+    const moved = moveMode;
+    clearInviteFromUrl(); if (moved) clearMoveCookie(); moveMode = false; inviteToken = null; page = null;
     await refreshAccount();
-    toast(staffCtx ? `「${staffCtx.storeName}」に参加しました` : '参加しました');
+    toast(moved ? '引き継ぎました。これからは、このアプリで見てください' : staffCtx ? `「${staffCtx.storeName}」に参加しました` : '参加しました');
   } catch (e) {
-    authMsg = e.message === 'owner_session' ? '店長としてログインしているため、参加できません。' : accountError(e);
+    authMsg = e.message === 'owner_session' ? '店長としてログインしているため、参加できません。'
+      : moveMode && /invalid_invite/.test(e.message || '') ? '引き継ぎの期限（30分）が切れています。Safari でシフトの画面を開き直してから、ホーム画面に追加し直してください。'
+      : accountError(e);
   } finally { authBusy = false; render(); }
 }
 
@@ -117,5 +128,6 @@ export async function loadStaffIntoApp() {
     S = r.S; me = r.staffId; staffCtx = { storeName: r.storeName }; mode = 'db'; norm();
     staffReads = new Set(r.readIds);
     await refreshCloudRequests();
+    keepMoveReady();     // iPhone の Safari なら、ホーム画面のアプリへの引き継ぎの合言葉を用意しておく（PWA）
   } catch (e) { staffCtx = { error: accountError(e) }; }
 }

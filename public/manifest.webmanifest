@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Smart Shift",
+  "short_name": "Smart Shift",
+  "description": "シフト作成・申請・有給管理",
+  "lang": "ja",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F4F7FC",
+  "theme_color": "#2F6FED",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
