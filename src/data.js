@@ -514,13 +514,6 @@ export async function joinWithInvite(token, captchaToken) {
   return data;
 }
 
-/** ホーム画面のアプリへの引き継ぎの合言葉を作る（参加済みのスタッフ本人だけ。30分で切れる。009） */
-export async function createDeviceMove() {
-  const { data, error } = await sb.rpc('create_device_move');
-  if (error) throw error;
-  return data;
-}
-
 /** スタッフとして参加している端末なら、そのお店のデータ（公開されたシフト・名簿・自分の時給）を読む。参加していなければ null */
 export async function openStaffStore() {
   const { data: { session } } = await sb.auth.getSession();

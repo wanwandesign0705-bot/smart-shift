@@ -26,7 +26,6 @@ npm run test:plan      # プランの出し分け・スタッフの上限・申�
 npm run test:ops       # 運営者画面（/ops）：2段階認証・店舗の一覧・契約の変更・決済リンク・お知らせ（作業9）
 npm run test:schema    # schema.sql の守り（PostgreSQL 16 が必要）
 npm run test:backup    # バックアップを取る→暗号化→空のDBに戻して中身が一致するか（作業10、PostgreSQL 16 が必要）
-npm run test:pwa       # ホーム画面に追加（PWA）：iPhone の Safari からアプリへの引き継ぎ・Android の案内
 ```
 
 ## ファイルの構成

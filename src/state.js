@@ -29,8 +29,6 @@ export async function initState(){
   storeLoadError:'',confirmLogout:false,
   // スタッフの参加（作業5）
   inviteStatus:null,inviteToken:null,staffCtx:null,
-  // ホーム画面のアプリへの引き継ぎ（PWA）：Safari から写された合言葉で参加し直している途中か
-  moveMode:false,
   // 申請と社内連絡（作業6）：スタッフの端末で、ほかの人の名前（交代の相手）と、読んだ社内連絡
   nameHints:{},staffReads:null,noticeReads:null,
   // 運営者画面（/ops、作業9）

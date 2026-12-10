@@ -17,8 +17,7 @@
     "test:calc": "node tests/calc-cloud.cjs",
     "test:plan": "node tests/plan-limits.cjs",
     "test:ops": "node tests/ops.cjs",
-    "test:backup": "bash tests/run-backup-test.sh",
-    "test:pwa": "node tests/pwa.cjs"
+    "test:backup": "bash tests/run-backup-test.sh"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.118.0",

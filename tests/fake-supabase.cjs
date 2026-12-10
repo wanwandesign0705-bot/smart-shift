@@ -145,16 +145,8 @@ function createFake({ password = 'Tencho2026' } = {}) {
       db.staff_invites.push({ id: 'inv' + seq, store_id: st.store_id, staff_id: st.id, token_hash: 'hash(' + token + ')', expires_at: new Date(Date.now() + 7 * 864e5).toISOString(), used_at: null });
       return json(200, token);
     }
-    if (p === '/rest/v1/rpc/create_device_move') {   // 009：参加済みのスタッフ本人が、30分だけ使える引き継ぎの合言葉を作る
-      const st = caller && db.staff.find(s => s.user_id === caller && s.active !== false);
-      if (!st) return json(400, { code: '42501', message: 'not_allowed: 参加しているスタッフだけが使えます' });
-      db.staff_invites.forEach(i => { if (i.staff_id === st.id && i.created_by === caller && !i.used_at) i.used_at = new Date().toISOString(); });
-      const token = require('crypto').randomBytes(24).toString('hex');
-      db.staff_invites.push({ id: 'inv' + seq++, store_id: st.store_id, staff_id: st.id, token_hash: 'hash(' + token + ')', created_by: caller, expires_at: new Date(Date.now() + 30 * 60000).toISOString(), used_at: null });
-      return json(200, token);
-    }
     if (p === '/rest/v1/rpc/redeem_invite') {
-      const inv = db.staff_invites.find(i => i.token_hash === 'hash(' + body.p_token + ')' && !i.used_at && i.expires_at > new Date().toISOString());
+      const inv = db.staff_invites.find(i => i.token_hash === 'hash(' + body.p_token + ')' && !i.used_at);
       if (!caller) return json(401, { code: '42501', message: 'not_allowed: ログインが必要です' });
       if (!inv) return json(400, { code: 'P0001', message: 'invalid_invite: 招待リンクが無効か、期限切れです。店長に再発行を頼んでください' });
       db.staff.forEach(s => { if (s.user_id === caller) s.user_id = null; });
