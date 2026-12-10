@@ -522,13 +522,12 @@ export async function openStaffStore() {
   if (me.error) throw me.error;
   if (!me.data) return null;
   const storeId = me.data.store_id, one = async q => { const { data, error } = await q; if (error) throw error; return data; };
-  const [store, shiftTypes, staff, cells, pubs, wage, notices, reads, grants, leaveDays, plan] = await Promise.all([
+  const [store, shiftTypes, staff, cells, pubs, notices, reads, grants, leaveDays, plan] = await Promise.all([
     one(sb.from('stores').select('id, name, industry, company_size, request_deadline').eq('id', storeId).single()),
     selectAll(() => sb.from('shift_types').select('*').eq('store_id', storeId).order('sort_order')),
     selectAll(() => sb.from('staff').select('*').eq('store_id', storeId).eq('active', true).order('sort_order')),
     selectAll(() => sb.from('shift_assignments').select('store_id, staff_id, work_date, shift_type_id, leave, wish_off, memo').eq('store_id', storeId).order('work_date')),
     one(sb.from('shift_publications').select('start_date, end_date, published_at').eq('store_id', storeId).order('end_date', { ascending: false }).limit(1)),
-    one(sb.rpc('my_wage', { p_store: storeId })),
     selectAll(() => sb.from('announcements').select('id, title, body, created_at').eq('store_id', storeId).order('created_at', { ascending: false })),
     selectAll(() => sb.from('announcement_reads').select('announcement_id').eq('staff_id', me.data.id)),
     selectAll(() => sb.from('paid_leave_grants').select('staff_id, grant_date, carryover').eq('staff_id', me.data.id)),
@@ -536,12 +535,28 @@ export async function openStaffStore() {
     loadCloudPlan(storeId, false),
   ]);
   const base = migrate({ ...def(), grid: {}, wish: {}, memo: {}, notices: [], res: [] });
-  const S = rowsToStore({ store, settings: null, shiftTypes, staff, wages: wage == null ? [] : [{ staff_id: me.data.id, wage }], cells, pub: pubs[0] || null, notices, grants }, base);
+  const S = rowsToStore({ store, settings: null, shiftTypes, staff, wages: [], cells, pub: pubs[0] || null, notices, grants }, base);
   S.plan = plan;                          // 機能の出し分けに使う実効プランだけ
   S.leaveDays = leaveDays || [];          // 公開前の月も含めた、自分の有給の日（有給の残りの計算だけに使う）
+  S.roster = await loadShiftRoster(storeId);  // 全体のシフト（公開済みの期間、名前・役職・区分だけ）
   // スタッフの端末では保存しない（読むだけ）。この端末の保存にもお店のデータを書かない
   cloud = { storeId, readOnly: true, staffId: me.data.id, snap: null, timer: null, running: false, again: false, state: 'staff' };
   return { S, staffId: me.data.id, storeName: store.name, readIds: reads.map(x => x.announcement_id) };
+}
+
+/** スタッフの「全体のシフト」：同じお店の全員の公開済みシフト（shift_roster 関数。時給・メモ・希望休・ほかの人の有給は返らない）。
+    読めないとき（008 を流す前など）は null を返し、ほかの画面は止めない */
+export async function loadShiftRoster(storeId) {
+  try {
+    const { data, error } = await sb.rpc('shift_roster', { p_store: storeId });
+    if (error) throw error;
+    const staff = [], grid = {};
+    for (const r of data || []) {
+      if (!grid[r.staff_id]) { grid[r.staff_id] = {}; staff.push({ id: r.staff_id, name: r.name, role: r.role || '' }); }
+      if (r.work_date && r.shift_type_id) grid[r.staff_id][r.work_date] = r.shift_type_id;
+    }
+    return { staff, grid };
+  } catch (e) { return null; }
 }
 
 /* ===================== 申請と社内連絡（作業6） =====================

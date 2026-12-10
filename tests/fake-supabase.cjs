@@ -205,10 +205,18 @@ function createFake({ password = 'Tencho2026' } = {}) {
       const mine = st && (db.store_members.some(m => m.store_id === st.id && m.user_id === caller) || db.staff.some(s => s.store_id === st.id && s.user_id === caller));
       return json(200, mine ? planOf(st.id) : null);
     }
-    if (p === '/rest/v1/rpc/my_wage') {
-      const me = db.staff.find(s => s.user_id === caller && s.store_id === body.p_store);
-      const w = me && db.staff_private.find(x => x.staff_id === me.id);
-      return json(200, w ? w.wage : null);
+    if (p === '/rest/v1/rpc/shift_roster') {   // 008：同じお店の全員の、公開済みのシフトの区分だけ（有給・希望休・メモ・時給は返さない）
+      const sid = body.p_store;
+      const mine = db.store_members.some(m => m.store_id === sid && m.user_id === caller) || db.staff.some(s => s.store_id === sid && s.user_id === caller && s.active !== false);
+      if (!mine) return json(200, []);
+      const pubs = db.shift_publications.filter(x => x.store_id === sid), isPub = d => pubs.some(x => d >= x.start_date && d <= x.end_date);
+      const out = [];
+      for (const s of db.staff.filter(x => x.store_id === sid && x.active !== false).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))) {
+        const cells = db.shift_assignments.filter(a => a.staff_id === s.id && a.shift_type_id && !a.leave && isPub(a.work_date));
+        if (!cells.length) out.push({ staff_id: s.id, name: s.name, role: s.role || '', sort_order: s.sort_order || 0, work_date: null, shift_type_id: null });
+        for (const a of cells) out.push({ staff_id: s.id, name: s.name, role: s.role || '', sort_order: s.sort_order || 0, work_date: a.work_date, shift_type_id: a.shift_type_id });
+      }
+      return json(200, out);
     }
 
     // ---- 表 ----

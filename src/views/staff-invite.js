@@ -31,7 +31,7 @@ export function inviteCard() {
         ${x.state === 'joined' ? `<button class="b3 danger" onclick="askUnlink('${s.id}')">参加を解除</button>` : ''}</div></td></tr>`;
   }).join('');
   return `<div class="card" id="invite-card"><div class="row between"><h2 style="margin:0">スタッフの参加（招待リンク）</h2><button class="b3" onclick="refreshInviteStatus()">最新の状態にする</button></div>
-  <p class="small muted" style="margin:6px 0 10px">スタッフごとに招待リンクを発行し、LINE などで本人に送ってください。リンクを開くと、その端末で自分のシフト・給与見込・有給の残りが見られます。メールアドレスやパスワードはいりません。リンクは1回だけ使え、7日で使えなくなります。機種変更などで見られなくなったら、再発行してください（前の端末は見られなくなります）。</p>
+  <p class="small muted" style="margin:6px 0 10px">スタッフごとに招待リンクを発行し、LINE などで本人に送ってください。リンクを開くと、その端末で公開済みのシフト（全員分）と自分の有給の残りが見られます。時給や給与は見えません。メールアドレスやパスワードはいりません。リンクは1回だけ使え、7日で使えなくなります。機種変更などで見られなくなったら、再発行してください（前の端末は見られなくなります）。</p>
   ${inviteStatus && inviteStatus.error ? `<p class="small" style="color:var(--bad)">${esc(inviteStatus.error)}</p>` : ''}
   <div class="tw"><table class="t"><tr><th>スタッフ</th><th>状態</th><th></th></tr>${rows}</table></div></div>`;
 }
@@ -82,7 +82,7 @@ export function joinView() {
       <button class="b" onclick="leaveJoin()">閉じる</button></div>`;
   }
   return `<div class="card au" style="max-width:480px;margin:0 auto"><h2 style="font-size:18px">Smart Shift に参加する</h2>
-    <p class="small" style="margin-bottom:12px;line-height:1.8">お店から届いた招待リンクです。参加すると、この端末で<b>公開されたシフト・自分の給与見込・有給の残り</b>が見られます。メールアドレスやパスワードはいりません。</p>
+    <p class="small" style="margin-bottom:12px;line-height:1.8">お店から届いた招待リンクです。参加すると、この端末で<b>公開されたシフト（お店の全員分）と、自分の有給の残り</b>が見られ、申請もできます。メールアドレスやパスワードはいりません。</p>
     <p class="xs muted" style="margin-bottom:10px">ほかの人の時給やお店の予算は見えません。機種変更やブラウザのデータを消したときは、店長に招待リンクを再発行してもらってください。</p>
     <form class="au-f" onsubmit="event.preventDefault()">${acct.user ? '' : `<div id="ts" class="au-ts"></div>`}
     <button class="lk-b" onclick="doJoin()" ${authBusy ? 'disabled' : ''}>${authBusy ? '参加しています…' : '参加する'}</button>

@@ -67,8 +67,13 @@ function ok(name, cond, detail = '') {
     await owner.click('#md button:has-text("閉じる")'); await wait(owner, 1200);
     ok('発行した人は「招待中」になる', await owner.evaluate(id => (document.querySelector('#invite-card').innerText.split('\n').join(' ')).includes('招待中'), yamada));
 
+    // ほかの人の、公開済みの日に有給とメモを入れておく（スタッフの端末に届かないことを確かめる）
+    const other1 = db.staff.find(x => x.id !== yamada), oc = db.shift_assignments.filter(a => a.staff_id === other1.id && a.shift_type_id).sort((a, b) => a.work_date < b.work_date ? -1 : 1);
+    const leaveDay = oc[0].work_date; oc[0].leave = 'full'; oc[0].shift_type_id = null; oc[1].memo = '通院のため早退'; oc[2].wish_off = true;
+
     console.log('\n== スタッフ：自分のスマホでリンクを開く ==');
     const staff = await device('スタッフ', { width: 390, height: 844 });
+    const staffReqs = []; staff.on('request', r => staffReqs.push(r.url()));
     await staff.goto(url); await wait(staff, 1200);
     ok('「Smart Shift に参加する」の画面になる', (await text(staff)).includes('Smart Shift に参加する'));
     await staff.screenshot({ path: path.join(shotDir, '02-join.png') });
@@ -78,12 +83,24 @@ function ok(name, cond, detail = '') {
     ok('名簿の山田さんに、この端末が結びつく', db.staff.find(s => s.id === yamada).user_id === Object.values(fake.users).find(u => u.is_anonymous).id);
     ok('名前を選ぶ欄は出ない（自分に決まっている）', !(await staff.$('#f_me')) && (await staff.evaluate(() => me)) === yamada);
     const my = await text(staff);
-    ok('マイシフトに、自分のシフトと給与見込が出る（時給 ¥1,100）', my.includes('給与見込') && my.includes('時給 ¥1,100') && my.includes('出勤日数'));
+    ok('マイシフトに、自分の出勤日数と労働時間が出る', my.includes('出勤日数') && my.includes('予定労働時間'));
+    ok('給与見込・時給は出ない（作業11で、スタッフの画面から外した）', !my.includes('給与見込') && !my.includes('時給'));
+    ok('時給はこの端末に来ない（my_wage を呼ばない）', await staff.evaluate(() => S.staff.every(s => !s.wage)) && !staffReqs.some(u => u.includes('my_wage')));
     ok('マイシフトに、有給の残りも出る', my.includes('有給の残り'));
     await staff.screenshot({ path: path.join(shotDir, '03-my-shift.png'), fullPage: true });
     ok('ほかの人の名簿・時給は、この端末に来ない（自分の1行だけ）', await staff.evaluate(id => S.staff.length === 1 && S.staff[0].id === id, yamada));
     ok('ほかの人のシフトも来ない', await staff.evaluate(id => Object.keys(S.grid).every(k => k === id), yamada));
-    ok('「全体のシフト」のタブは出ない', !(await staff.$('button:has-text("全体のシフト")')));
+    // 全体のシフト（作業11）：公開済みの期間の全員の区分だけ。ほかの人の有給・メモ・希望休・時給は届かない
+    await staff.click('button:has-text("全体のシフト")'); await wait(staff);
+    const all = await text(staff), others = db.staff.filter(x => x.id !== yamada && x.store_id === db.staff.find(y => y.id === yamada).store_id);
+    ok('「全体のシフト」で、同じお店の全員の名前が見える', others.every(o => all.includes(o.name)) && all.includes('山田 花子'));
+    ok('ほかの人のシフトの区分も見える', await staff.$$eval('table.g tr', (rows, n) => { const r = rows.find(x => x.innerText.includes(n)); return !!r && [...r.querySelectorAll('td.cell')].some(td => td.textContent.trim()); }, others[0].name));
+    ok('ほかの人の有給の日は「休み」と同じ表示（空欄にも「有給」にもならない）', await staff.$$eval('table.g tr', (rows, a) => { const r = rows.find(x => x.innerText.includes(a.n)); return !!r && r.querySelectorAll('td.cell')[a.d - 1].textContent.trim() === '休み'; }, { n: other1.name, d: +leaveDay.slice(8) }));
+    ok('ほかの人のメモ・希望休の印は出ない', !(await staff.$$eval('table.g tr', (rows, n) => rows.filter(x => !x.innerText.includes(n)).some(x => x.querySelector('.m, .w')), '山田 花子')));
+    ok('全体のシフトにも、時給・金額は出ない', !all.includes('¥') && !all.includes('時給'));
+    ok('全体のシフトを見たあとも、この端末のデータは自分の1行だけのまま', await staff.evaluate(id => S.staff.length === 1 && S.staff[0].id === id && Object.keys(S.grid).every(k => k === id), yamada));
+    await staff.screenshot({ path: path.join(shotDir, '03b-all-shifts.png'), fullPage: true });
+    await staff.click('button:has-text("マイシフト")'); await wait(staff);
     // このお店にしかないスタッフの ID で探す（この端末のサンプルデータにも同じ名前・時給の人がいるため）
     ok('この端末の保存には、お店のデータを書かない', await staff.evaluate(ids => Object.keys(localStorage).every(k => k.startsWith('sb-') || !ids.some(id => (localStorage.getItem(k) || '').includes(id))), db.staff.map(s => s.id)));
     await staff.click('button[aria-label="次の期間"]'); await wait(staff);

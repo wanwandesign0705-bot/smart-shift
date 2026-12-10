@@ -143,7 +143,7 @@ select test.ok('店長は時給を読める', test.n('select * from public.staff
 select test.ok('店長は他店のスタッフを読めない', test.n($$select * from public.staff where store_id = current_setting('test.store_b')::uuid$$) = 0);
 select test.ok('店長は他店の時給を読めない', test.n($$select * from public.staff_private where store_id = current_setting('test.store_b')::uuid$$) = 0);
 select test.ok('店長は他店の実効プランを知れない', public.effective_plan(current_setting('test.store_b')::uuid) is null);
-select test.ok('店長自身はスタッフではないので、my_wage は null', public.my_wage(current_setting('test.store_a')::uuid) is null);
+select test.ok('店長は他店の全体のシフトを関数で読めない', (select count(*) from public.shift_roster(current_setting('test.store_b')::uuid)) = 0);
 
 \echo
 \echo '== 5. 招待リンク =='
@@ -200,8 +200,25 @@ update public.paid_leave_grants set days = 99;
 reset role;
 select test.ok('スタッフは有給の付与を書き換えられない（付与日数はそのまま）', not exists (select 1 from public.paid_leave_grants where days = 99));
 set role authenticated;
-select test.ok('スタッフは自分の時給だけを関数で知れる（給与見込用）', public.my_wage(current_setting('test.store_a')::uuid) = 1180);
-select test.ok('スタッフは他店の時給を関数で知れない', public.my_wage(current_setting('test.store_b')::uuid) is null);
+-- 全体のシフト（008）：同じお店の全員の、公開済みのシフトの区分だけ
+reset role;
+select set_config('test.ito_day', (select min(work_date)::text from public.shift_assignments a join public.staff s on s.id = a.staff_id
+  where s.name = '伊藤' and a.work_date between '2026-11-01' and '2026-11-30' and a.shift_type_id is not null), false);
+update public.shift_assignments set leave = 'full', memo = '通院'
+  where staff_id = (select id from public.staff where name = '伊藤') and work_date = current_setting('test.ito_day')::date;
+set role authenticated;
+select test.ok('スタッフは、同じお店の全員の名前を全体のシフトで見られる',
+  (select count(distinct staff_id) from public.shift_roster(current_setting('test.store_a')::uuid)) = 3);
+select test.ok('スタッフは、ほかの人の公開済み（11月）のシフトを見られる',
+  (select count(*) from public.shift_roster(current_setting('test.store_a')::uuid) where name <> '山田' and work_date between '2026-11-01' and '2026-11-30') > 0);
+select test.ok('全体のシフトに、未公開（12月）の日は出ない',
+  (select count(*) from public.shift_roster(current_setting('test.store_a')::uuid) where work_date >= '2026-12-01') = 0);
+select test.ok('全体のシフトに、ほかの人の有給の日は出ない（休みと同じ）',
+  (select count(*) from public.shift_roster(current_setting('test.store_a')::uuid) where name = '伊藤' and work_date = current_setting('test.ito_day')::date) = 0);
+select test.ok('全体のシフトの関数は、時給・メモ・希望休・入社日・扶養・学生の列を返さない',
+  pg_get_function_result('public.shift_roster(uuid)'::regprocedure) !~ '(wage|memo|wish|hire|fuyo|student|leave)');
+select test.ok('スタッフは他店の全体のシフトを見られない', (select count(*) from public.shift_roster(current_setting('test.store_b')::uuid)) = 0);
+select test.ok('スタッフの時給を返す関数（my_wage）はもうない', to_regprocedure('public.my_wage(uuid)') is null);
 update public.shift_assignments set memo = 'x' where work_date = '2026-11-10';
 delete from public.shift_assignments where work_date = '2026-11-11';
 reset role;
@@ -364,6 +381,7 @@ select set_config('request.jwt.claims', '', false);
 set role anon;
 select test.fails('ログイン前は店舗を読めない', $$select * from public.stores$$, 'permission denied');
 select test.fails('ログイン前は関数を呼べない', $$select public.effective_plan(gen_random_uuid())$$, 'permission denied');
+select test.fails('ログイン前は全体のシフトを読めない', $$select * from public.shift_roster(gen_random_uuid())$$, 'permission denied');
 select test.ok('ログイン前でも、公開済みのお知らせは読める（下書きは見えない）', test.n('select * from public.app_updates') = 1);
 reset role;
 

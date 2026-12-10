@@ -306,13 +306,23 @@ language sql stable security definer set search_path = '' as $$
                  where store_id = p_store and p_date between start_date and end_date)
 $$;
 
--- スタッフ本人の時給だけを返す（スタッフ画面の給与見込に使う。本人でなければ null）
-create function public.my_wage(p_store uuid) returns integer
+-- スタッフの「全体のシフト」：同じお店の全員の公開済みシフトを、名前・役職・区分だけ返す（008）
+create function public.shift_roster(p_store uuid)
+returns table (staff_id uuid, name text, role text, sort_order smallint, work_date date, shift_type_id uuid)
 language sql stable security definer set search_path = '' as $$
-  select p.wage from public.staff_private p where p.staff_id = public.my_staff_id(p_store)
+  select s.id, s.name, s.role, s.sort_order, a.work_date,
+         case when a.leave is null then a.shift_type_id end
+  from public.staff s
+  left join public.shift_assignments a
+         on a.staff_id = s.id and a.store_id = p_store
+        and a.shift_type_id is not null and a.leave is null
+        and public.is_published(p_store, a.work_date)
+  where s.store_id = p_store and s.active
+    and public.is_store_user(p_store)
+  order by s.sort_order, s.id, a.work_date
 $$;
 
--- スタッフ本人の有給の日（公開前の月も含む）。有給の残りを店長の画面と同じにするため。ほかの日のシフトは返さない
+
 create function public.my_leave_days(p_store uuid)
 returns table (work_date date, leave text)
 language sql stable security definer set search_path = '' as $$
@@ -800,7 +810,7 @@ revoke update, delete on public.consents from authenticated;
 
 grant execute on function
   public.is_anonymous_user(), public.is_platform_admin(), public.is_store_admin(uuid),
-  public.my_staff_id(uuid), public.is_store_user(uuid), public.is_published(uuid, date), public.my_wage(uuid), public.my_leave_days(uuid),
+  public.my_staff_id(uuid), public.is_store_user(uuid), public.is_published(uuid, date), public.my_leave_days(uuid), public.shift_roster(uuid),
   public.effective_plan(uuid), public.staff_limit(text), public.within_staff_limit(uuid),
   public.create_store(text, text, text),
   public.ops_set_plan(uuid, text, text, text, text, date, date, text, text, boolean),
