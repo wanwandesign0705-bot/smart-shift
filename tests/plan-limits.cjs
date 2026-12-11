@@ -55,16 +55,21 @@ const jst = (d = 0) => new Date(Date.now() + 9 * 3600e3 + d * 864e5).toISOString
     await owner.check('#f_ag1'); await owner.check('#f_ag2'); await owner.click('button.lk-b'); await wait(owner, 1200);
     await owner.fill('#f_sn', '居酒屋テスト'); await owner.click('button.lk-b'); await wait(owner, 1500);
     await saved(owner);
-    const storeId = db.stores[0].id, nStaff = db.staff.length;
-    ok('お店を作ると、2ヶ月のトライアルの契約ができる', db.subscriptions.length === 1 && db.subscriptions[0].status === 'trialing');
+    const storeId = db.stores[0].id;
+    // 業種テンプレートは8名。フリーの上限（10名）を超えるように、3名足しておく
+    for (let i = 1; i <= 3; i++) db.staff.push({ ...db.staff[0], id: require('crypto').randomUUID(), name: '追加 ' + i, user_id: null, sort_order: 100 + i });
+    await reopen();
+    const nStaff = db.staff.length;
+    ok('お店を作ると、1ヶ月のトライアルの契約ができる', db.subscriptions.length === 1 && db.subscriptions[0].status === 'trialing'
+      && db.subscriptions[0].trial_ends_at === (() => { const d = new Date(Date.now() + 9 * 3600e3); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString().slice(0, 10); })());
     ok('トライアル中はプロの機能が使える（Supabase の effective_plan から）', await owner.evaluate(() => S.plan.cloud && tier() === 'pro' && can('res')));
     ok('上の帯に、トライアルの残り日数が出る', /無料トライアル 残り\d+日/.test(await app(owner)));
     let t = await planTab();
     ok('プラン画面に、残り日数とトライアルの終了日が出る', /無料トライアル中（残り\d+日・\d{4}\/\d+\/\d+まで）/.test(t), t.slice(0, 200));
     ok('決済リンクが未設定のあいだは「準備中」', t.includes('準備中') && t.includes('お申し込みの受付を準備しています'));
     ok('店長の画面に、運営者向けの設定（決済リンクの入力・プランの手動切り替え）は出ない', !t.includes('運営者設定') && !t.includes('プランを手動で切り替え'));
-    ok('プロの上限は「100名まで」と表示する（データベースの上限と同じ）', t.includes('スタッフ100名まで') && !t.includes('人数無制限'));
-    ok('スタッフの人数と上限が出る', t.includes(`スタッフ ${nStaff} / 100名`));
+    ok('料金は 900円・1,500円（年払いは10%お得）、上限は25名・50名と表示する', t.includes('¥900') && t.includes('¥1,500') && t.includes('スタッフ25名まで') && t.includes('スタッフ50名まで') && t.includes('10%お得') && !t.includes('人数無制限'));
+    ok('スタッフの人数と上限が出る', t.includes(`スタッフ ${nStaff} / 50名`));
     ok('この端末に、プランの情報を保存しない', await owner.evaluate(id => !('plan' in JSON.parse(localStorage.getItem('ssm7_cloud_extra_' + id) || '{}')), storeId));
 
     console.log('\n== 申し込みボタン（運営者が決済リンクを登録したあと） ==');
@@ -99,9 +104,9 @@ const jst = (d = 0) => new Date(Date.now() + 9 * 3600e3 + d * 864e5).toISOString
     ok('トライアルの終了日を過ぎると、何もしなくてもフリーになる', await owner.evaluate(() => tier() === 'free' && !can('pl') && !can('res')));
     ok('上の帯が「フリープラン」になる', (await app(owner)).includes('フリープラン'));
     await owner.evaluate(() => go(2)); await wait(owner, 300);
-    ok('有給管理などは、鍵の案内になる', (await app(owner)).includes('スタンダードプランから使えます'));
+    ok('有給管理は、プロの鍵の案内になる', (await app(owner)).includes('プロプランから使えます'));
     await owner.evaluate(() => go(0)); await wait(owner, 300);
-    ok('スタッフがフリーの上限（5名）を超えていると、案内が出る', (await app(owner)).includes('上限（5名）を超えています') && (await app(owner)).includes('自動作成と公開を止めています'));
+    ok('スタッフがフリーの上限（10名）を超えていると、案内が出る', (await app(owner)).includes('上限（10名）を超えています') && (await app(owner)).includes('自動作成と公開を止めています'));
     const gridBefore = await owner.evaluate(() => JSON.stringify(S.grid));
     await owner.click('button:has-text("自動生成")'); await wait(owner, 200);
     ok('上限を超えている間は、自動作成を止めて理由を出す', (await owner.textContent('#md')).includes('自動作成を止めています') && (await owner.evaluate(() => JSON.stringify(S.grid))) === gridBefore);
@@ -111,7 +116,7 @@ const jst = (d = 0) => new Date(Date.now() + 9 * 3600e3 + d * 864e5).toISOString
     ok('上限を超えている間は、公開も止める', (await owner.textContent('#md')).includes('公開を止めています') && db.shift_publications.length === pubBefore);
     await owner.click('#md button.b2');
     await owner.evaluate(() => addStaff()); await wait(owner, 300);
-    ok('スタッフを足そうとすると、上限の案内が出る（足されない）', (await owner.textContent('#md')).includes('上限は5名') && db.staff.length === nStaff);
+    ok('スタッフを足そうとすると、上限の案内が出る（足されない）', (await owner.textContent('#md')).includes('上限は10名') && db.staff.length === nStaff);
     await owner.click('#md button.b2');
     ok('上限を超えても、名簿のデータは消えない', db.staff.length === nStaff && (await owner.evaluate(() => S.staff.length)) === nStaff);
     t = await planTab();
@@ -128,23 +133,23 @@ const jst = (d = 0) => new Date(Date.now() + 9 * 3600e3 + d * 864e5).toISOString
     ok('スタッフの画面もフリーの出し分けになる', await phone.evaluate(() => tier() === 'free'));
     ok('スタッフには契約の中身（状態・終了日）が届かない', await phone.evaluate(() => S.plan.status === null && S.plan.trialEnd === null && !S.plan.links.standard_m));
     await phone.click('button:has-text("申請")'); await wait(phone);
-    ok('フリーでは、申請の画面が鍵になり、店長への問い合わせを案内する', (await app(phone)).includes('管理者にお問い合わせください'));
+    ok('フリーでも、希望休は申請できる（交代・有給は出ない）', JSON.stringify(await phone.$$eval('#f_qt option', o => o.map(x => x.value))) === '["off"]');
 
     console.log('\n== 運営者が有効にしたあと（スタンダード・契約中） ==');
     setSub({ plan: 'standard', status: 'active', billing_cycle: 'month', current_period_end: null });
     await owner.evaluate(() => refreshCloudRequests()); await wait(owner, 800);
-    ok('1分ごとの読み直しで、有効になったプランが反映される（開き直さなくてよい）', await owner.evaluate(() => tier() === 'standard' && can('pl') && !can('res')));
+    ok('1分ごとの読み直しで、有効になったプランが反映される（開き直さなくてよい）', await owner.evaluate(() => tier() === 'standard' && can('swap') && can('excel') && !can('pl') && !can('cost') && !can('res')));
     t = await planTab();
     await shot(owner, '04-standard');
     ok('プラン画面：ご利用中のプランと支払い方法が出る', t.includes('スタンダードプラン（月払い）をご利用中'));
     ok('契約中は、請求書・領収書・解約（顧客ポータル）のボタンが出る', !!(await owner.$('a[href="' + L.customer_portal_url + '"]')));
     ok('契約中は、別のプランの決済リンクを出さない（二重請求を防ぐ）', !(await owner.$('.plans a[href*="buy.stripe.com"]')) && t.includes('プランの変更はお問い合わせください'));
-    ok('上限（30名）以内なので、上限超えの案内は消える', !t.includes('上限を超えています') && t.includes(`スタッフ ${nStaff} / 30名`));
+    ok('上限（25名）以内なので、上限超えの案内は消える', !t.includes('上限を超えています') && t.includes(`スタッフ ${nStaff} / 25名`));
     await owner.evaluate(() => go(0)); await wait(owner, 300);
     await owner.click('button:has-text("スタッフに公開")'); await saved(owner);
     ok('上限以内に戻れば、公開できる', db.shift_publications.length === pubBefore + 1);
     await phone.reload(); await wait(phone, 2500); await phone.click('button:has-text("申請")'); await wait(phone);
-    ok('スタッフも申請を出せるようになる', (await phone.$('#f_qt')) !== null);
+    ok('スタンダードでは、スタッフが交代も募集できる（有給はプロから）', JSON.stringify(await phone.$$eval('#f_qt option', o => o.map(x => x.value))) === '["off","swap"]');
 
     console.log('\n== 解約予定・支払いの失敗・期間の終わり ==');
     setSub({ status: 'canceling', current_period_end: jst(20) });

@@ -177,7 +177,7 @@ export function doCreateStore() {
     authMsg = '';
     await refreshAccount();
     if (cloudStoreOpen()) { gen(); msg = ''; }
-    if (store) toast(`「${name}」を作りました。2ヶ月の無料トライアルが始まりました`);
+    if (store) toast(`「${name}」を作りました。1ヶ月の無料トライアルが始まりました`);
   });
 }
 
@@ -217,7 +217,7 @@ export function accountScreen() {
       ${link('ログイン画面に戻る', 'login')}`);
   }
   if (step === 'signup') {
-    return frame('新しく登録する', '店長（管理者）のアカウントを作ります。最初の2ヶ月は無料です',
+    return frame('新しく登録する', '店長（管理者）のアカウントを作ります。最初の1ヶ月は無料です',
       `${field('f_ae', 'メールアドレス', 'email', 'autocomplete="email"')}${field('f_ap', 'パスワード（8文字以上、英字と数字をまぜる）', 'password', 'autocomplete="new-password"')}
       ${field('f_ap2', 'パスワード（確認のため、もう一度）', 'password', 'autocomplete="new-password"')}${captchaBox()}
       ${submit('登録する', 'doSignUp')}${message()}${link('すでに登録している方はこちら（ログイン）', 'login')}${back()}`);

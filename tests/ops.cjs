@@ -82,7 +82,7 @@ const jst = (d = 0) => new Date(Date.now() + 9 * 3600e3 + d * 864e5).toISOString
 
     console.log('\n== 店舗の一覧 ==');
     let t = await app(ops);
-    ok('一覧に、店舗名・店長のメール・スタッフの人数・実効プラン・状態・トライアル終了日が出る', t.includes('居酒屋テスト') && t.includes('tencho@example.com') && t.includes('cafe@example.com') && /8 \/ 100/.test(t) && t.includes('プロ') && t.includes('トライアル'));
+    ok('一覧に、店舗名・店長のメール・スタッフの人数・実効プラン・状態・トライアル終了日が出る', t.includes('居酒屋テスト') && t.includes('tencho@example.com') && t.includes('cafe@example.com') && /8 \/ 50/.test(t) && t.includes('プロ') && t.includes('トライアル'));
     ok('店舗名に入った HTML は、文字として出る（ほかの店の入力で運営者画面が乗っ取られない）', t.includes('<img src=x') && (await ops.evaluate(() => window.__xss)) === undefined);
     await shot(ops, '02-stores');
     await ops.click('button:has-text("トライアル残り7日以内")'); await wait(ops, 200);

@@ -16,13 +16,13 @@ export async function submitReq(){const st=S.staff.find(s=>s.id===me);if(!st)ret
  if(await REQ.add(r)){toast(type==='swap'?'交代の募集を出しました':'申請しました。管理者の承認をお待ちください');['f_qr','f_qd'].forEach(i=>{const e=$(i);if(e)e.value=''});render(true)}}
 export async function takeSwap(id){if(await REQ.upd(id,{takerId:me,status:'pending',takenAt:new Date().toISOString()}))toast('引き受けました。管理者の承認で確定します')}
 export async function cancelReq(id){if(await REQ.upd(id,{status:'canceled'}))toast('申請を取り消しました')}
-export function staffReqTab(st){const okPL=can('pl'),okReq=can('req');if(!okPL&&!okReq)return lockedCard('req');
+export function staffReqTab(st){const okPL=can('pl'),okReq=can('req'),okSwap=can('swap');if(!okPL&&!okReq&&!okSwap)return lockedCard('req');
  const t=($('f_qt')||{}).value||(okPL?'pl':'off'),p=plInfo(st),today=iso(todayD());
  const myShifts=Object.entries(S.grid[me]||{}).filter(([d,v])=>d>=today&&isWork(v)&&d<=(S.pubUntil||'')).sort().slice(0,40);
- const types=[okPL&&['pl','有給休暇'],okReq&&['off','希望休'],okReq&&['swap','シフト交代の募集']].filter(Boolean);
+ const types=[okPL&&['pl','有給休暇'],okReq&&['off','希望休'],okSwap&&['swap','シフト交代の募集']].filter(Boolean);
  const now=todayD(),dd=+S.deadline||20,past=now.getDate()>dd,dlM=new Date(now.getFullYear(),now.getMonth()+(past?1:0),1),tgM=new Date(now.getFullYear(),now.getMonth()+(past?2:1),1);
  const mine=R.filter(r=>r.staffId===me).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')).slice(0,30);
- const others=R.filter(r=>r.type==='swap'&&r.status==='open'&&r.staffId!==me&&r.date>=today);
+ const others=okSwap?R.filter(r=>r.type==='swap'&&r.status==='open'&&r.staffId!==me&&r.date>=today):[];
  return`${okPL?`<div class="tiles"><div class="tile"><div class="k">有給の残り</div><div class="v">${p.remain}日</div><div class="xs muted">${p.pend?'申請中 '+p.pend+'日・':''}${p.base?'付与 '+p.grant+'日（基準日 '+fmtY(p.base)+'）':'初回付与 '+fmtY(p.first)}</div></div>${p.obl?`<div class="tile"><div class="k">年5日の取得</div><div class="v">${p.used}<span class="small"> / 5日</span></div><div class="xs muted">${p.need5>0?'期限 '+fmtY(p.end)+' まで':'達成しています'}</div></div>`:''}</div><p class="xs muted" style="margin:-8px 0 14px">${NOTE}</p>`:''}
  <div class="card"><h2>申請する</h2><p class="small muted" style="margin-bottom:10px">${tgM.getMonth()+1}月分の希望休・有給は ${dlM.getMonth()+1}月${dd}日までに出してください。</p>
  <div class="row" style="align-items:flex-end"><label class="f">種類<select id="f_qt" onchange="render()">${types.map(([v,l])=>`<option value="${v}" ${t===v?'selected':''}>${l}</option>`).join('')}</select></label>

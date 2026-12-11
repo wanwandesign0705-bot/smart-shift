@@ -68,10 +68,10 @@ select test.fails('他人の名前で同意を記録できない',
 select set_config('test.store_a', public.create_store('店A', '飲食店', 'small')::text, false);
 select test.ok('同意のあとは店舗を作れる', current_setting('test.store_a') <> '');
 select test.ok('作った直後はトライアルで、実効プランはプロ', public.effective_plan(current_setting('test.store_a')::uuid) = 'pro');
-select test.ok('トライアル終了日は2ヶ月後',
-  (select trial_ends_at from public.subscriptions where store_id = current_setting('test.store_a')::uuid) = ((now() at time zone 'Asia/Tokyo')::date + interval '2 months')::date);
+select test.ok('トライアル終了日は1ヶ月後',
+  (select trial_ends_at from public.subscriptions where store_id = current_setting('test.store_a')::uuid) = ((now() at time zone 'Asia/Tokyo')::date + interval '1 month')::date);
 select test.ok('トライアル終了日は日本時間の日付で決める（006）',
-  (select trial_ends_at from public.subscriptions where store_id = current_setting('test.store_a')::uuid) = ((now() at time zone 'Asia/Tokyo')::date + interval '2 months')::date);
+  (select trial_ends_at from public.subscriptions where store_id = current_setting('test.store_a')::uuid) = ((now() at time zone 'Asia/Tokyo')::date + interval '1 month')::date);
 select test.fails('店長は表に直接お店を足せない', $$insert into public.stores (name) values ('勝手な店')$$, 'permission denied');
 
 select test.login('b0000000-0000-0000-0000-000000000001');
@@ -111,16 +111,17 @@ select test.ok('履歴に変更前と変更後が残る',
 select test.ok('フリーに戻した店の実効プランはフリー', public.effective_plan(current_setting('test.store_b')::uuid) = 'free');
 
 \echo
-\echo '== 3. スタッフの上限（フリーは5名） =='
+\echo '== 3. スタッフの上限（フリーは10名・010） =='
+select test.ok('上限はフリー10名・スタンダード25名・プロ50名', public.staff_limit('free') = 10 and public.staff_limit('standard') = 25 and public.staff_limit('pro') = 50);
 select test.login('b0000000-0000-0000-0000-000000000001');
-insert into public.staff (store_id, name) select current_setting('test.store_b')::uuid, 'B' || g from generate_series(1, 5) g;
-select test.ok('フリーで5人までは登録できる', test.n('select * from public.staff') = 5);
-select test.fails('フリーで6人目を登録すると止まる',
-  $$insert into public.staff (store_id, name) values (current_setting('test.store_b')::uuid, 'B6')$$, 'staff_limit_exceeded');
-update public.staff set active = false where name = 'B5';
-insert into public.staff (store_id, name) values (current_setting('test.store_b')::uuid, 'B6');
+insert into public.staff (store_id, name) select current_setting('test.store_b')::uuid, 'B' || g from generate_series(1, 10) g;
+select test.ok('フリーで10人までは登録できる', test.n('select * from public.staff') = 10);
+select test.fails('フリーで11人目を登録すると止まる',
+  $$insert into public.staff (store_id, name) values (current_setting('test.store_b')::uuid, 'B11')$$, 'staff_limit_exceeded');
+update public.staff set active = false where name = 'B10';
+insert into public.staff (store_id, name) values (current_setting('test.store_b')::uuid, 'B11');
 select test.fails('休止中のスタッフを戻して上限を超えるのも止まる',
-  $$update public.staff set active = true where name = 'B5'$$, 'staff_limit_exceeded');
+  $$update public.staff set active = true where name = 'B10'$$, 'staff_limit_exceeded');
 
 \echo
 \echo '== 4. 店長が店Aを準備する =='
@@ -338,16 +339,23 @@ select test.fails('フリーでは予約を直せない',
   $$update public.reservations set party_size = 9 where guest_name = '佐藤様'$$, 'row-level security');
 select test.ok('フリーでも、前に入れた予約は読める', test.n('select * from public.reservations') = 1);
 select test.login('c0000000-0000-0000-0000-000000000001');
-select test.fails('フリーではスタッフが申請を出せない',
-  $$insert into public.requests (store_id, staff_id, kind, work_date, status) values (current_setting('test.store_a')::uuid, public.my_staff_id(current_setting('test.store_a')::uuid), 'off', '2027-01-10', 'pending')$$, 'row-level security');
+insert into public.requests (store_id, staff_id, kind, work_date, status)
+  values (current_setting('test.store_a')::uuid, public.my_staff_id(current_setting('test.store_a')::uuid), 'off', '2027-01-09', 'pending');
+select test.ok('フリーでも、スタッフは希望休を申請できる（010）', test.n($$select * from public.requests where work_date = '2027-01-09' and kind = 'off'$$) = 1);
+select test.fails('フリーでは、シフト交代を募集できない',
+  $$insert into public.requests (store_id, staff_id, kind, work_date, status, shift_type_id) values (current_setting('test.store_a')::uuid, public.my_staff_id(current_setting('test.store_a')::uuid), 'swap', '2027-01-10', 'open', (select id from public.shift_types where name = '日勤'))$$, 'row-level security');
+select test.fails('フリーでは、有給を申請できない',
+  $$insert into public.requests (store_id, staff_id, kind, work_date, status) values (current_setting('test.store_a')::uuid, public.my_staff_id(current_setting('test.store_a')::uuid), 'pl', '2027-01-11', 'pending')$$, 'row-level security');
 select test.ok('フリーでも、前に出した申請は読める', test.n('select * from public.requests') >= 1);
 
 select test.login('d0000000-0000-0000-0000-000000000001', 'aal2');
 select public.ops_set_plan(current_setting('test.store_a')::uuid, 'standard', 'active', 'テスト：スタンダード');
 select test.login('c0000000-0000-0000-0000-000000000001');
-insert into public.requests (store_id, staff_id, kind, work_date, status)
-  values (current_setting('test.store_a')::uuid, public.my_staff_id(current_setting('test.store_a')::uuid), 'off', '2027-01-10', 'pending');
-select test.ok('スタンダードならスタッフが申請を出せる', test.n($$select * from public.requests where work_date = '2027-01-10'$$) = 1);
+insert into public.requests (store_id, staff_id, kind, work_date, status, shift_type_id)
+  values (current_setting('test.store_a')::uuid, public.my_staff_id(current_setting('test.store_a')::uuid), 'swap', '2027-01-10', 'open', (select id from public.shift_types where name = '日勤'));
+select test.ok('スタンダードなら、シフト交代を募集できる', test.n($$select * from public.requests where work_date = '2027-01-10'$$) = 1);
+select test.fails('スタンダードでは、有給を申請できない（プロから）',
+  $$insert into public.requests (store_id, staff_id, kind, work_date, status) values (current_setting('test.store_a')::uuid, public.my_staff_id(current_setting('test.store_a')::uuid), 'pl', '2027-01-11', 'pending')$$, 'row-level security');
 select test.login('a0000000-0000-0000-0000-000000000001');
 select test.fails('スタンダードでは予約を入れられない（プランから）',
   $$insert into public.reservations (store_id, res_date, guest_name) values (current_setting('test.store_a')::uuid, '2026-12-26', 'テスト様')$$, 'row-level security');
@@ -357,18 +365,23 @@ select test.login('a0000000-0000-0000-0000-000000000001');
 insert into public.reservations (store_id, res_date, guest_name) values (current_setting('test.store_a')::uuid, '2026-12-26', 'テスト様');
 select test.ok('プロなら予約を入れられる', test.n('select * from public.reservations') = 2);
 
--- スタッフを6人にしてからフリーに戻すと、上限を超える
-insert into public.staff (store_id, name) values (current_setting('test.store_a')::uuid, '追加1'), (current_setting('test.store_a')::uuid, '追加2'), (current_setting('test.store_a')::uuid, '追加3');
+select test.login('c0000000-0000-0000-0000-000000000001');
+insert into public.requests (store_id, staff_id, kind, work_date, status)
+  values (current_setting('test.store_a')::uuid, public.my_staff_id(current_setting('test.store_a')::uuid), 'pl', '2027-01-11', 'pending');
+select test.ok('プロなら、有給を申請できる', test.n($$select * from public.requests where work_date = '2027-01-11' and kind = 'pl'$$) = 1);
+select test.login('a0000000-0000-0000-0000-000000000001');
+-- スタッフを11人にしてからフリーに戻すと、上限（10名）を超える
+insert into public.staff (store_id, name) select current_setting('test.store_a')::uuid, '追加' || g from generate_series(1, 8) g;
 select test.ok('上限以内なら公開できる（within_staff_limit）', public.within_staff_limit(current_setting('test.store_a')::uuid));
 select test.login('d0000000-0000-0000-0000-000000000001', 'aal2');
 select public.ops_set_plan(current_setting('test.store_a')::uuid, 'free', 'canceled', 'テスト：フリーに戻す');
 select test.login('a0000000-0000-0000-0000-000000000001');
-select test.ok('上限を超えても、スタッフのデータは消えない', test.n('select * from public.staff') = 6);
-select test.fails('フリーの上限（5名）を超えている間は、シフトを公開できない',
+select test.ok('上限を超えても、スタッフのデータは消えない', test.n('select * from public.staff') = 11);
+select test.fails('フリーの上限（10名）を超えている間は、シフトを公開できない',
   $$insert into public.shift_publications (store_id, start_date, end_date) values (current_setting('test.store_a')::uuid, '2000-01-01', '2026-12-31')$$, 'row-level security');
 delete from public.shift_publications where store_id = current_setting('test.store_a')::uuid;
 select test.ok('上限を超えていても、公開の取り消しはできる', test.n('select * from public.shift_publications') = 0);
-delete from public.staff where name = '追加3';
+delete from public.staff where name = '追加8';
 insert into public.shift_publications (store_id, start_date, end_date) values (current_setting('test.store_a')::uuid, '2000-01-01', '2026-11-30');
 select test.ok('スタッフを減らして上限以内に戻れば、また公開できる', test.n('select * from public.shift_publications') = 1);
 select test.login('b0000000-0000-0000-0000-000000000001');
@@ -397,7 +410,7 @@ select test.fails('運営者でも、2段階認証の前は店舗の一覧を読
 select test.login('d0000000-0000-0000-0000-000000000001', 'aal2');
 select test.ok('運営者は店舗の一覧を読める（2店）', test.n('select * from public.ops_store_list()') = 2);
 select test.ok('一覧に店長のメール・スタッフの人数・上限・実効プランが入る',
-  (select owner_email = 'owner-a@example.com' and staff_count = 5 and staff_limit = 5 and effective_plan = 'free'
+  (select owner_email = 'owner-a@example.com' and staff_count = 10 and staff_limit = 10 and effective_plan = 'free'
      from public.ops_store_list() where store_id = current_setting('test.store_a')::uuid));
 select test.ok('一覧にはスタッフの名前や時給の列がない',
   not exists (select 1 from information_schema.routines r join information_schema.parameters p on p.specific_name = r.specific_name
@@ -415,7 +428,7 @@ select test.fails('顧客 ID の形が違うと保存できない',
 select public.ops_set_plan(current_setting('test.store_a')::uuid, 'standard', 'active', '入金確認',
   p_billing_cycle => 'year', p_stripe_customer_id => 'cus_Test123', p_stripe_subscription_id => 'sub_Test456');
 select test.ok('有効にすると一覧に反映される（年払い・ID）',
-  (select effective_plan = 'standard' and billing_cycle = 'year' and stripe_customer_id = 'cus_Test123' and staff_limit = 30
+  (select effective_plan = 'standard' and billing_cycle = 'year' and stripe_customer_id = 'cus_Test123' and staff_limit = 25
      from public.ops_store_list() where store_id = current_setting('test.store_a')::uuid));
 insert into public.app_updates (kind, title, body, starts_at, ends_at, published)
   values ('maintenance', 'サーバーの点検', '全機能が使えません', now() + interval '3 days', now() + interval '3 days 2 hours', false);

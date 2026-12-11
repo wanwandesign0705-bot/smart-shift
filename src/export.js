@@ -22,9 +22,10 @@ export async function expXlsx(){const ExcelJS=await loadExcel();if(!ExcelJS){toa
    c.value=m?{richText:[{text:nm,font:{name:F,size:11,bold:true,color:{argb:fg}}},{text:(nm?'\n':'')+m,font:{name:F,size:8,color:{argb:fg}}}]}:nm;
    c.fill=fl(col?ar(x.color):tn);c.font={name:F,size:11,bold:true,color:{argb:fg}};c.alignment={horizontal:'center',vertical:'middle',wrapText:true};c.border=XL.bd}
   [[D+2,st[i].days],[D+3,+st[i].h.toFixed(1)]].forEach(([k,v])=>{const c=row.getCell(k);c.value=v;c.font={name:F,size:12};c.alignment={horizontal:'center',vertical:'middle'};c.border=XL.bd})});
- const w2=wb.addWorksheet('人件費・公平性',{pageSetup:pg});xT(w2,ptitle()+' 人件費・公平性',7);
+ // 人件費のシートは、人件費・労務チェックが使えるプラン（プロ）だけ
+ if(can('cost')){const w2=wb.addWorksheet('人件費・公平性',{pageSetup:pg});xT(w2,ptitle()+' 人件費・公平性',7);
  [18,12,12,10,10,10,14].forEach((v,i)=>w2.getColumn(i+1).width=v);['スタッフ','出勤日数','労働時間','深夜(h)','土日休み','有給','支給見込(円)'].forEach((v,i)=>xH(w2,3,i+1,v,XL.navy,'FFFFFFFF'));
- st.forEach((x,i)=>{const r=w2.getRow(4+i);[x.st.name,x.days,+x.h.toFixed(1),+x.night.toFixed(1),x.wend,x.pl,Math.round(x.cost)].forEach((v,k)=>{const c=r.getCell(k+1);c.value=v;c.font={name:F,size:11};c.border=XL.bd;if(k===6)c.numFmt='#,##0'})});
+ st.forEach((x,i)=>{const r=w2.getRow(4+i);[x.st.name,x.days,+x.h.toFixed(1),+x.night.toFixed(1),x.wend,x.pl,Math.round(x.cost)].forEach((v,k)=>{const c=r.getCell(k+1);c.value=v;c.font={name:F,size:11};c.border=XL.bd;if(k===6)c.numFmt='#,##0'})});}
  const buf=await wb.xlsx.writeBuffer();dl(`shift_${curStart}_${S.span}.xlsx`,new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}
 export async function expPL(){const ExcelJS=await loadExcel();if(!ExcelJS){toast('Excelライブラリを読み込めませんでした');return}
  const wb=new ExcelJS.Workbook(),w=wb.addWorksheet('年次有給休暇管理簿',{pageSetup:pg});xT(w,'年次有給休暇管理簿（'+fmtY(iso(new Date()))+'時点）',9);

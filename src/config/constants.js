@@ -26,11 +26,11 @@ export const HOL=new Set('2026-01-01 2026-01-12 2026-02-11 2026-02-23 2026-03-20
 /* 労基法39条の付与日数（週所定日数別、勤続0.5年〜6.5年以上） */
 export const PLT={5:[10,11,12,14,16,18,20],4:[7,8,9,10,12,13,15],3:[5,6,6,8,9,10,11],2:[3,4,4,5,6,6,7],1:[1,2,2,2,3,3,3]};
 export const PLANS={
- free:{name:'フリー',m:0,y:0,staff:5,lead:'まずは小さく始めたい店舗に',feat:['スタッフ5名まで','シフト自動作成・手動編集','スタッフ向けシフト閲覧','社内連絡（スタッフへの一斉連絡）']},
- standard:{name:'スタンダード',m:2980,y:29800,staff:30,lead:'申請・有給・人件費までまとめて管理',feat:['スタッフ30名まで','有給休暇の申請・承認・管理簿','希望休・シフト交代の申請','人件費・労務チェック（深夜割増・連勤・扶養）','Excel出力']},
- pro:{name:'プロ',m:5980,y:59800,staff:Infinity,lead:'大人数・予約連動の店舗に',feat:['スタッフ人数無制限','スタンダードの全機能','予約状況とシフトの連動','管理簿・分析のExcel一括出力']}};
+ free:{name:'フリー',m:0,y:0,staff:10,lead:'まずは無料で、毎月のシフト作りを',feat:['スタッフ10名まで','シフト自動作成・手動編集・公開','スタッフ向けシフト閲覧（全体・自分）','希望休の申請','社内連絡（スタッフへの一斉連絡）']},
+ standard:{name:'スタンダード',m:900,y:9720,staff:25,lead:'人数が増えたお店に',feat:['スタッフ25名まで','フリーの全機能','シフト交代の募集・承認','Excel出力（シフト表）']},
+ pro:{name:'プロ',m:1500,y:16200,staff:50,lead:'有給・人件費・予約までまとめて管理',feat:['スタッフ50名まで','スタンダードの全機能','有給休暇の申請・承認・管理簿','人件費・労務チェック（深夜割増・連勤・扶養）','予約状況とシフトの連動']}};
 export const RANK={free:0,standard:1,pro:2};
 // Supabase を使う版のスタッフ上限（データベースの staff_limit 関数と同じ値。変えるときは両方を変える）
-export const CLOUD_STAFF={free:5,standard:30,pro:100};
-export const FEAT={pl:['standard','有給休暇の申請・管理'],req:['standard','希望休・シフト交代の申請'],cost:['standard','人件費・労務チェック'],excel:['standard','Excel出力'],res:['pro','予約連携']};
+export const CLOUD_STAFF={free:10,standard:25,pro:50};
+export const FEAT={pl:['pro','有給休暇の申請・管理'],req:['free','希望休の申請'],swap:['standard','シフト交代の募集'],cost:['pro','人件費・労務チェック'],excel:['standard','Excel出力'],res:['pro','予約連携']};
 export const PL={id:'PL',name:'有給',color:'#F8D3EA',time:''},PLH={id:'PLH',name:'半休(有給)',color:'#FBE4F2',time:''};

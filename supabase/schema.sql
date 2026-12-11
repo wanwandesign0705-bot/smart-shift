@@ -362,7 +362,7 @@ $$;
 -- プランごとのスタッフ上限（プロの100名は未決定の案。変えるならここだけ）
 create function public.staff_limit(p_plan text) returns integer
 language sql immutable set search_path = '' as $$
-  select case p_plan when 'standard' then 30 when 'pro' then 100 else 5 end
+  select case p_plan when 'standard' then 25 when 'pro' then 50 else 10 end
 $$;
 
 -- スタッフの登録・再有効化で上限を超えたら止める
@@ -397,7 +397,7 @@ create trigger staff_limit_check before insert or update of active on public.sta
 
 -- ---------------------------------------------------------------------
 -- 4. 店舗の作成（新規登録の最後に店長が呼ぶ）
---    規約とプライバシーポリシーへの同意がないと作れない。2ヶ月のトライアルが自動で始まる
+--    規約とプライバシーポリシーへの同意がないと作れない。1ヶ月のトライアルが自動で始まる
 -- ---------------------------------------------------------------------
 create function public.create_store(p_name text, p_industry text default '', p_company_size text default null)
 returns uuid
@@ -405,7 +405,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   v_store uuid;
   v_uid   uuid := auth.uid();
-  v_end   date := ((now() at time zone 'Asia/Tokyo')::date + interval '2 months')::date;
+  v_end   date := ((now() at time zone 'Asia/Tokyo')::date + interval '1 month')::date;
 begin
   if v_uid is null or public.is_anonymous_user() then
     raise exception 'not_allowed: 店舗を作れるのは、メールで登録した店長だけです' using errcode = '42501';
@@ -741,8 +741,11 @@ create policy requests_update on public.requests for update to authenticated
 create policy requests_delete on public.requests for delete to authenticated using (public.is_store_admin(store_id));
 
 -- 機能ごとの制限（restrictive：今ある「だれが書けるか」の決まりに、さらに条件を足す）
+-- 希望休は全プラン、シフト交代はスタンダード以上、有給はプロ（010）
 create policy requests_plan on public.requests as restrictive for insert to authenticated
-  with check (public.effective_plan(store_id) in ('standard', 'pro'));
+  with check (kind = 'off'
+              or (kind = 'swap' and public.effective_plan(store_id) in ('standard', 'pro'))
+              or (kind = 'pl' and public.effective_plan(store_id) = 'pro'));
 
 create policy reservations_plan_insert on public.reservations as restrictive for insert to authenticated
   with check (public.effective_plan(store_id) = 'pro');

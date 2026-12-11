@@ -12,7 +12,7 @@ export function banner(){const p=S.plan,left=trialLeft();
  if(p.cloud&&p.status==='past_due')return`<div class="banner warn"><span class="chip bad">お支払い</span><span class="small">お支払いを確認できていません。カード情報を更新してください。</span>${okUrl(p.portal)?`<a class="b3" href="${esc(p.portal)}" target="_blank" rel="noopener">カード情報を更新</a>`:''}</div>`;
  if(p.cloud&&p.status==='canceling'&&p.periodEnd&&tier()!=='free')return`<div class="banner"><span class="chip">解約予定</span><span class="small">${fmtY(p.periodEnd)}まで${PLANS[tier()].name}プランを使えます。その後はフリープランになります（データは消えません）。</span><button class="b3" onclick="go(6)">プランを見る</button></div>`;
  if(p.tier==='trial'&&left>0)return`<div class="banner"><span class="chip a">無料トライアル 残り${left}日</span><span class="small">すべての機能を試せます。終了後はフリープラン（5名まで）になります。</span><button class="b3" onclick="go(6)">プランを選ぶ</button></div>`;
- if(tier()==='free')return`<div class="banner warn"><span class="chip warn">フリープラン</span><span class="small">有給・申請・人件費分析・Excel出力はスタンダードから使えます。</span><button class="b3" onclick="go(6)">アップグレード</button></div>`;return''}
+ if(tier()==='free')return`<div class="banner warn"><span class="chip warn">フリープラン</span><span class="small">シフト交代・Excel出力はスタンダード、有給・人件費分析はプロで使えます。</span><button class="b3" onclick="go(6)">アップグレード</button></div>`;return''}
 export const ATABS=['シフト作成','申請・承認','有給管理','人件費・労務','社内連絡','設定','プラン・お支払い'];
 export function render(fresh){
  const keep={};if(!fresh)document.querySelectorAll('#app [id^="f_"]').forEach(e=>keep[e.id]=e.type==='checkbox'?e.checked:e.value);const fid=document.activeElement&&document.activeElement.id;

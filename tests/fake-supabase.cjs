@@ -13,7 +13,7 @@ const PK = {
 // 日本時間の今日（本物の effective_plan と同じく、日本時間の日付で判定する）
 const jstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 const addMonths = (d, n) => { const [y, m, dd] = d.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, dd)); return t.toISOString().slice(0, 10); };
-const LIMIT = { free: 5, standard: 30, pro: 100 };
+const LIMIT = { free: 10, standard: 25, pro: 50 };   // 010
 
 // aal：'aal2' は2段階認証まで済ませたログイン（本物の Supabase の JWT と同じ名前）
 function fakeJwt(sub, anon = false, aal = 'aal1') {
@@ -131,7 +131,7 @@ function createFake({ password = 'Tencho2026' } = {}) {
       const id = '22222222-2222-4222-8222-' + String(seq++).padStart(12, '0');
       db.stores.push({ id, name: body.p_name, industry: body.p_industry, company_size: body.p_company_size, request_deadline: 20 });
       db.store_members.push({ store_id: id, user_id: user.id, role: 'owner' });
-      db.subscriptions.push({ store_id: id, plan: 'free', status: 'trialing', billing_cycle: null, trial_ends_at: addMonths(jstToday(), 2), current_period_end: null, founding_member: false });
+      db.subscriptions.push({ store_id: id, plan: 'free', status: 'trialing', billing_cycle: null, trial_ends_at: addMonths(jstToday(), 1), current_period_end: null, founding_member: false });
       db.store_settings.push({ store_id: id, span: 'm1', need: [3, 3, 3, 3, 3, 3, 3], bonus: { fri: 0, sat: 0, end: 0 }, patterns: [], budget: 0, rules: { maxRun: 6, interval: 11 } });
       return json(200, id);
     }

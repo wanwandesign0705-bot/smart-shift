@@ -16,7 +16,7 @@ export async function approve(id){const r=R.find(x=>x.id===id);if(!r)return;cons
  save();if(await REQ.upd(id,{status:'approved',decidedAt:new Date().toISOString()}))toast('承認し、シフト表に反映しました');render()}
 export async function reject(id){const n=($('f_rj_'+id)||{}).value||'';if(await REQ.upd(id,{status:'rejected',decidedAt:new Date().toISOString(),note:n}))toast('却下しました')}
 export async function approveAll(){const ps=R.filter(r=>r.status==='pending'&&(r.type!=='swap'||r.takerId));for(const r of ps)await approve(r.id)}
-export function tabReqs(){if(!can('pl')&&!can('req'))return lockedCard('req');
+export function tabReqs(){if(!can('pl')&&!can('req')&&!can('swap'))return lockedCard('req');
  const pend=R.filter(r=>r.status==='pending').sort((a,b)=>a.date.localeCompare(b.date)),open=R.filter(r=>r.status==='open'),hist=R.filter(r=>!['pending','open'].includes(r.status)).sort((a,b)=>(b.decidedAt||b.createdAt||'').localeCompare(a.decidedAt||a.createdAt||'')).slice(0,40);
  const row=(r,act)=>{const p=r.type==='pl'?plInfo(S.staff.find(s=>s.id===r.staffId)||{}):null;
   return`<div class="li"><div class="body"><div class="row" style="margin-bottom:4px"><span class="chip a">${RT[r.type]}</span><span class="chip ${RS[r.status][1]}">${RS[r.status][0]}</span>${act?impact(r):''}${p&&act?`<span class="chip">有給残 ${p.remain}日 → ${p.remain-(r.half?.5:1)}日</span>`:''}</div><div>${reqDetail(r)}</div>${r.reason?`<div class="small muted">理由：${esc(r.reason)}</div>`:''}${r.note?`<div class="small muted">管理者メモ：${esc(r.note)}</div>`:''}<div class="xs muted">申請 ${r.createdAt?new Date(r.createdAt).toLocaleString('ja-JP'):''}</div></div>
