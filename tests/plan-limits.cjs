@@ -27,7 +27,7 @@ const jst = (d = 0) => new Date(Date.now() + 9 * 3600e3 + d * 864e5).toISOString
   const fake = createFake(), db = fake.db, errors = [];
   const browser = await chromium.launch();
   async function device(name, viewport = { width: 1280, height: 1000 }) {
-    const ctx = await browser.newContext({ viewport, locale: 'ja-JP' });
+    const ctx = await browser.newContext({ viewport, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(name + ': ' + e.message));
     // セキュリティのヘッダー（作業10）で止められた読み込みも、エラーとして数える
