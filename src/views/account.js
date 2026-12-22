@@ -27,7 +27,12 @@ export async function refreshAccount() {
   if (opsMode) { render(); await opsRefresh(); return; }
   if (acctReady() && !cloudStoreOpen()) await loadCloudStoreIntoApp();
   // 招待リンクで参加した端末（匿名ログイン）なら、スタッフ画面にお店のデータを読み込む
-  if (acct.user && acct.user.is_anonymous && !staffMode() && !inviteToken) await loadStaffIntoApp();
+  if (acct.user && acct.user.is_anonymous && !staffMode()) {
+    await loadStaffIntoApp();
+    // 参加済みの端末で、LINE などに残っている同じ招待リンクをもう一度押したとき：
+    // 「このリンクは使えません」を出さず、そのままシフトを見せる（スタッフは「いつもこのリンクを押す」だけで済む）
+    if (inviteToken && staffMode()) { clearInviteFromUrl(); inviteToken = null; if (page === 'invite') page = null; authMsg = ''; }
+  }
   if (showLock && acctReady()) enterAdmin();
   render();
 }

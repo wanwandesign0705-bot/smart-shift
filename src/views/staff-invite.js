@@ -31,7 +31,7 @@ export function inviteCard() {
         ${x.state === 'joined' ? `<button class="b3 danger" onclick="askUnlink('${s.id}')">参加を解除</button>` : ''}</div></td></tr>`;
   }).join('');
   return `<div class="card" id="invite-card"><div class="row between"><h2 style="margin:0">スタッフの参加（招待リンク）</h2><button class="b3" onclick="refreshInviteStatus()">最新の状態にする</button></div>
-  <p class="small muted" style="margin:6px 0 10px">スタッフごとに招待リンクを発行し、LINE などで本人に送ってください。リンクを開くと、その端末で公開済みのシフト（全員分）と自分の有給の残りが見られます。時給や給与は見えません。メールアドレスやパスワードはいりません。リンクは1回だけ使え、7日で使えなくなります。機種変更などで見られなくなったら、再発行してください（前の端末は見られなくなります）。</p>
+  <p class="small muted" style="margin:6px 0 10px">スタッフごとに招待リンクを発行し、LINE などで本人に送ってください。リンクを開くと、その端末で公開済みのシフト（全員分）と自分の有給の残りが見られます。時給や給与は見えません。メールアドレスやパスワードはいりません。参加できるのは本人のスマホ1台だけで、7日以内に開いてもらいます。参加したあとは、同じリンクを押すだけで見られます。機種変更などで見られなくなったら、再発行してください（前の端末は見られなくなります）。</p>
   ${inviteStatus && inviteStatus.error ? `<p class="small" style="color:var(--bad)">${esc(inviteStatus.error)}</p>` : ''}
   <div class="tw"><table class="t"><tr><th>スタッフ</th><th>状態</th><th></th></tr>${rows}</table></div></div>`;
 }
@@ -49,7 +49,7 @@ export async function issueInvite(staffId) {
   try { const QR = (await import('qrcode')).default; qr = await QR.toDataURL(url, { margin: 1, width: 220, errorCorrectionLevel: 'M' }); } catch (e) { qr = ''; }
   $('md').innerHTML = `<div class="mdl" onclick="if(event.target===this)closeInvite()"><div class="mdc fi" role="dialog" aria-label="招待リンク">
     <h2>${esc(s ? s.name : '')}さんの招待リンク</h2>
-    <p class="small muted" style="margin-bottom:10px">このリンクを本人だけに送ってください。1回だけ使え、7日で使えなくなります。この画面を閉じると、同じリンクはもう表示できません（必要なら再発行してください）。</p>
+    <p class="small muted" style="margin-bottom:10px">このリンクを、LINE などで本人だけに送ってください。7日以内に、本人のスマホで開いてもらいます。参加したあとは、<b>本人が同じリンクをもう一度押すだけで、いつでもシフトが見られます</b>（LINE のトークに残しておけば大丈夫です）。ほかの人のスマホでは使えません。この画面を閉じると、同じリンクはもう表示できません（必要なら再発行してください）。</p>
     ${qr ? `<div style="text-align:center;margin:8px 0"><img src="${qr}" width="220" height="220" alt="招待リンクのQRコード" style="border-radius:8px;background:#fff"><div class="xs muted">本人のスマホのカメラで読み取れます</div></div>` : ''}
     <input id="inv-url" readonly value="${esc(url)}" style="width:100%;font-size:12px" onclick="this.select()">
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="b2" onclick="closeInvite()">閉じる</button><button class="b" onclick="copyInvite()">リンクをコピー</button></div></div></div>`;
@@ -83,7 +83,7 @@ export function joinView() {
   }
   return `<div class="card au" style="max-width:480px;margin:0 auto"><h2 style="font-size:18px">Smart Shift に参加する</h2>
     <p class="small" style="margin-bottom:12px;line-height:1.8">お店から届いた招待リンクです。参加すると、この端末で<b>公開されたシフト（お店の全員分）と、自分の有給の残り</b>が見られ、申請もできます。メールアドレスやパスワードはいりません。</p>
-    <p class="xs muted" style="margin-bottom:10px">ほかの人の時給やお店の予算は見えません。機種変更やブラウザのデータを消したときは、店長に招待リンクを再発行してもらってください。</p>
+    <p class="xs muted" style="margin-bottom:10px">次からは、このリンクをもう一度押すだけで見られます。ほかの人の時給やお店の予算は見えません。機種変更やブラウザのデータを消したときは、店長に招待リンクを再発行してもらってください。</p>
     <form class="au-f" onsubmit="event.preventDefault()">${acct.user ? '' : `<div id="ts" class="au-ts"></div>`}
     <button class="lk-b" onclick="doJoin()" ${authBusy ? 'disabled' : ''}>${authBusy ? '参加しています…' : '参加する'}</button>
     <div class="lk-m" role="alert">${esc(authMsg || '')}</div></form></div>`;
@@ -102,7 +102,7 @@ export async function doJoin() {
     await joinWithInvite(inviteToken, token);
     clearInviteFromUrl(); inviteToken = null; page = null;
     await refreshAccount();
-    toast(staffCtx ? `「${staffCtx.storeName}」に参加しました` : '参加しました');
+    toast((staffCtx && staffCtx.storeName ? `「${staffCtx.storeName}」に参加しました` : '参加しました') + '。次からも、同じリンクを押すだけで見られます');
   } catch (e) {
     authMsg = e.message === 'owner_session' ? '店長としてログインしているため、参加できません。' : accountError(e);
   } finally { authBusy = false; render(); }

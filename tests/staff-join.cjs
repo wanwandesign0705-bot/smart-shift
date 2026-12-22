@@ -54,6 +54,15 @@ function ok(name, cond, detail = '') {
     await saved(owner);
     await owner.click('button:has-text("スタッフに公開")'); await saved(owner);
     ok('今月を公開した', db.shift_publications.length === 1);
+    await owner.click('button:has-text("自動生成のしくみ")'); await wait(owner, 300);
+    ok('「自動生成のしくみ」で、守ることと、しないこと（人どうしの組み合わせ）が分かる',
+      await owner.$eval('#md', e => e.innerText.includes('固定曜日') && e.innerText.includes('1日の最低人数') && e.innerText.includes('人どうしの組み合わせ')));
+    await owner.click('#md button:has-text("閉じる")'); await wait(owner, 200);
+    await owner.click('button:has-text("スタッフへの共有方法")'); await wait(owner, 300);
+    ok('「スタッフへの共有方法」は招待リンクの手順（古い「共有」メニューの説明は出ない）',
+      await owner.$eval('#md', e => e.innerText.includes('招待リンク') && e.innerText.includes('同じリンクをもう一度押すだけ') && !e.innerText.includes('「共有」メニュー')));
+    await owner.click('#md button:has-text("招待リンクを発行する")'); await wait(owner, 1200);
+    ok('「招待リンクを発行する」で、設定の「スタッフの参加」が開く', !!(await owner.$('#invite-card')) && (await owner.$eval('#md', e => e.innerHTML === '')));
 
     console.log('\n== 店長：招待リンクを発行する ==');
     await owner.evaluate(() => go(5)); await wait(owner, 1200);
@@ -110,6 +119,14 @@ function ok(name, cond, detail = '') {
     await staff.reload(); await wait(staff, 2500);
     ok('開き直しても、スタッフとして参加したまま', (await staff.textContent('#hd')).includes('スタッフとして参加中') && (await staff.evaluate(() => me)) === yamada);
 
+    console.log('\n== 参加済みのスマホで、LINE に残っている同じリンクをもう一度押す ==');
+    const redeemBefore = staffReqs.filter(u => u.includes('redeem_invite')).length;
+    await staff.goto('about:blank'); await staff.goto(url); await wait(staff, 2500);
+    ok('「参加する」の画面も「使えません」も出ず、そのままシフトが見える',
+      !(await text(staff)).includes('Smart Shift に参加する') && !(await text(staff)).includes('使えません') && (await staff.textContent('#hd')).includes('スタッフとして参加中') && (await staff.evaluate(() => me)) === yamada);
+    ok('URL からトークンが消え、リンクをもう一度使うこともしない',
+      !(await staff.evaluate(() => location.hash)).includes('invite') && staffReqs.filter(u => u.includes('redeem_invite')).length === redeemBefore);
+
     console.log('\n== 参加していない人・店長がロックした端末 ==');
     const visitor = await device('参加していない人', { width: 390, height: 844 });
     await visitor.goto(`http://localhost:${PORT}/`); await wait(visitor, 1500);
@@ -139,6 +156,9 @@ function ok(name, cond, detail = '') {
     ok('再発行したリンクで、新しいスマホが参加できる', (await phone2.textContent('#hd')).includes('スタッフとして参加中'));
     await staff.reload(); await wait(staff, 2500);
     ok('前のスマホは「参加は解除されています」になり、シフトは見えない', (await text(staff)).includes('この端末の参加は解除されています') && !(await text(staff)).includes('給与見込'));
+    await staff.goto('about:blank'); await staff.goto(url); await wait(staff, 2500);
+    ok('解除された前のスマホで古いリンクを押しても、シフトは見えない（参加の画面になるだけ）',
+      (await text(staff)).includes('Smart Shift に参加する') && !(await staff.textContent('#hd')).includes('スタッフとして参加中'));
     await owner.click('button:has-text("最新の状態にする")'); await wait(owner, 1200);
     await owner.evaluate(id => askUnlink(id), yamada); await wait(owner);
     await owner.click('#md button:has-text("解除する")'); await wait(owner, 1200);
